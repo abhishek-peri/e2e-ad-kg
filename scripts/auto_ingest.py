@@ -42,12 +42,7 @@ from kg_lib import (
 )
 
 DEFAULT_MODEL = "gemini-3.8-flash"
-FALLBACK_MODELS = [
-    "gemini-3.8-flash",
-    "gemini-3.8-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3.0-flash",
-]
+GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
 GEMINI_ENDPOINT_TMPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,48}$")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
@@ -177,11 +172,52 @@ def _build_gemini_prompt(
     return system_instruction, user_prompt
 
 
+def _discover_available_models(api_key: str, exclude: set[str]) -> list[str]:
+    """Query ListModels to discover real generateContent Gemini models available to this key."""
+    req = urllib.request.Request(
+        GEMINI_MODELS_URL,
+        headers={"x-goog-api-key": api_key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[WARN] Could not list Gemini models: {exc}", file=sys.stderr)
+        return []
+
+    skip_tokens = ("tts", "image", "audio", "embedding", "live", "native", "computer", "robotics", "veo", "imagen", "vision", "2.5-flash")
+    candidates: list[tuple[tuple[int, int, int], str]] = []
+    for m in payload.get("models", []):
+        methods = m.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = str(m.get("name") or "").removeprefix("models/")
+        low = name.lower()
+        if not low.startswith("gemini-") or name in exclude:
+            continue
+        if any(tok in low for tok in skip_tokens):
+            continue
+        # Rank: prefer flash-lite / flash (faster & less congested), higher major/minor version first
+        ver_m = re.search(r"gemini-(\d+)(?:\.(\d+))?", low)
+        maj = int(ver_m.group(1)) if ver_m else 0
+        min_v = int(ver_m.group(2)) if (ver_m and ver_m.group(2)) else 0
+        tier = 3 if "flash-lite" in low else (2 if "flash" in low else (1 if "pro" in low else 0))
+        # Prefer stable / alias names over dated preview snapshots when tied
+        stable = 0 if ("preview" in low or "exp" in low or re.search(r"-\d{2}-\d{2}", low)) else 1
+        candidates.append(((tier, maj * 100 + min_v, stable), name))
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    discovered = [name for _, name in candidates[:6]]
+    if discovered:
+        print(f"[INFO] Discovered available fallback models: {', '.join(discovered)}")
+    return discovered
+
+
 def _call_gemini_once(
     api_key: str,
     model: str,
     body_bytes: bytes,
-    timeout: int = 60,
+    timeout: int = 120,
 ) -> dict[str, Any]:
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
         raise ValueError(f"Invalid Gemini model identifier: {model!r}")
@@ -199,8 +235,13 @@ def _call_gemini_once(
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
     try:
-        text = raw["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError) as exc:
+        parts = raw["candidates"][0]["content"]["parts"]
+        # Some thinking models include thought parts before the JSON text part
+        text = next(
+            (p["text"] for p in reversed(parts) if isinstance(p, dict) and "text" in p and not p.get("thought")),
+            parts[-1]["text"],
+        )
+    except (KeyError, IndexError, TypeError, StopIteration) as exc:
         raise RuntimeError(f"Unexpected Gemini response structure: {str(raw)[:400]}") from exc
     return json.loads(text)
 
@@ -210,28 +251,31 @@ def _call_gemini(
     model: str,
     system_instruction: str,
     user_prompt: str,
-    timeout: int = 60,
+    timeout: int = 120,
 ) -> dict[str, Any]:
     body = {
         "system_instruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
         "generationConfig": {
             "temperature": 0.2,
+            "maxOutputTokens": 4096,
             "responseMimeType": "application/json",
         },
     }
     body_bytes = json.dumps(body).encode("utf-8")
 
-    # Build deduplicated model chain starting with requested model
-    model_chain: list[str] = []
-    for m in [model, *FALLBACK_MODELS]:
-        if m and m not in model_chain:
-            model_chain.append(m)
-
-    retry_delays = (4, 10, 20)
+    retry_delays = (5, 12)
     last_err: Exception | None = None
+    tried: set[str] = set()
+    queue: list[str] = [model]
+    discovered_done = False
 
-    for candidate_model in model_chain:
+    while queue:
+        candidate_model = queue.pop(0)
+        if candidate_model in tried:
+            continue
+        tried.add(candidate_model)
+
         for attempt in range(len(retry_delays) + 1):
             try:
                 result = _call_gemini_once(api_key, candidate_model, body_bytes, timeout=timeout)
@@ -241,11 +285,10 @@ def _call_gemini(
             except urllib.error.HTTPError as exc:
                 err_body = exc.read().decode("utf-8", errors="replace")[:500]
                 last_err = RuntimeError(f"Gemini API ({candidate_model}) HTTP {exc.code}: {err_body}")
-                if exc.code in (400, 401, 403):
-                    # Auth or bad request: do not retry
+                if exc.code in (401, 403):
                     raise last_err from exc
-                if exc.code == 404:
-                    print(f"[WARN] Model {candidate_model} unavailable (404); trying next fallback...", file=sys.stderr)
+                if exc.code in (400, 404):
+                    print(f"[WARN] Model {candidate_model} rejected ({exc.code}); trying fallback...", file=sys.stderr)
                     break
                 if exc.code in (429, 500, 502, 503, 504) and attempt < len(retry_delays):
                     delay = retry_delays[attempt]
@@ -257,14 +300,18 @@ def _call_gemini(
                     continue
                 print(f"[WARN] Exhausted retries for {candidate_model} (HTTP {exc.code}); trying fallback...", file=sys.stderr)
                 break
-            except (urllib.error.URLError, TimeoutError) as exc:
-                last_err = RuntimeError(f"Gemini API ({candidate_model}) network error: {exc}")
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                last_err = RuntimeError(f"Gemini API ({candidate_model}) error: {exc}")
                 if attempt < len(retry_delays):
                     delay = retry_delays[attempt]
-                    print(f"[WARN] Network error on {candidate_model}; retrying in {delay}s...", file=sys.stderr)
+                    print(f"[WARN] Transient error on {candidate_model} ({exc}); retrying in {delay}s...", file=sys.stderr)
                     time.sleep(delay)
                     continue
                 break
+
+        if not queue and not discovered_done:
+            discovered_done = True
+            queue.extend(_discover_available_models(api_key, exclude=tried))
 
     raise last_err or RuntimeError("All Gemini models failed")
 
@@ -449,8 +496,8 @@ def ingest_candidates(
         print("No eligible unflagged candidates to auto-ingest.")
         return []
 
-    # Cap input list sent to Gemini to keep token usage predictable
-    pool = safe_candidates[:40]
+    # Cap input list sent to Gemini to keep latency and token usage predictable
+    pool = safe_candidates[:20]
     ontology = load_ontology(root)
     _data, existing_ids, by_type = _load_graph_context(root)
 
