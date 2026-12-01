@@ -7,10 +7,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# Least-privilege default: grant nothing at workflow level; scope per job below.
+permissions: {}
 
 concurrency:
   group: "pages"
@@ -19,6 +17,8 @@ concurrency:
 jobs:
   validate-and-build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,10 +28,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run unit tests
+      - name: Run unit & security tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Strict schema & edge validation
+      - name: Strict schema, edge & content-security validation
         run: python3 scripts/kg.py validate --strict
 
       - name: Build graph & hosted HTML explorer
@@ -58,6 +58,9 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: validate-and-build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

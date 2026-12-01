@@ -30,11 +30,13 @@ from typing import Any
 
 from kg_lib import (
     ensure_list,
+    is_safe_http_url,
     iter_node_files,
     kg_root,
     load_ontology,
     normalize_edges,
     parse_markdown_node,
+    scan_text_security,
 )
 
 
@@ -129,6 +131,19 @@ def validate_graph(root: Path, strict: bool = False) -> tuple[list[str], list[st
                         errors.append(
                             f"[ENUM] {rel}: invalid {enum_field}={val!r}; allowed={allowed_vals}"
                         )
+
+        # Security: URL scheme allowlist (blocks javascript:, data:, file:, etc.)
+        for url_field in ("url", "code_url"):
+            uval = meta.get(url_field)
+            if uval and not is_safe_http_url(str(uval)):
+                errors.append(
+                    f"[SEC-URL] {rel}: unsafe {url_field}={uval!r}; only http:// or https:// URLs are allowed"
+                )
+
+        # Security: invisible Unicode, hidden HTML comments, external image beacons, prompt injection
+        raw_content = path.read_text(encoding="utf-8")
+        for finding in scan_text_security(raw_content):
+            errors.append(f"[SEC-CONTENT] {rel}: {finding}")
 
         # Edges
         edges_raw = meta.get("edges")
@@ -1066,6 +1081,7 @@ def _render_interactive_html(data: dict[str, Any], repo_url: str = "") -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>E2E Autonomous Driving — Knowledge Graph</title>
 <style>
   :root {
@@ -1699,14 +1715,25 @@ resize();
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
+function safeHttpUrl(u) {
+  if (!u || typeof u !== "string") return "";
+  const trimmed = u.trim();
+  return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : "";
+}
 function sourceUrl(n) {
-  if (n.url) return n.url;
-  if (n.arxiv_id) return "https://arxiv.org/abs/" + n.arxiv_id;
+  if (n.url) return safeHttpUrl(n.url);
+  if (n.arxiv_id && /^[0-9]{4}\.[0-9]{4,5}(v\d+)?$/i.test(String(n.arxiv_id).trim())) {
+    return "https://arxiv.org/abs/" + String(n.arxiv_id).trim();
+  }
   return "";
 }
 function noteUrl(n) {
   if (!n.path) return "";
-  return REPO_URL ? (REPO_URL + "/" + n.path) : ("../" + n.path);
+  if (REPO_URL) {
+    const safeBase = safeHttpUrl(REPO_URL);
+    return safeBase ? (safeBase + "/" + n.path) : "";
+  }
+  return "../" + n.path;
 }
 function shortDomain(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
@@ -2098,8 +2125,8 @@ function showDetails(n, panToNode = false) {
     if (n.arxiv_id) {
       btns.push(`<a class="btn-soft" href="https://arxiv.org/pdf/${esc(n.arxiv_id)}" target="_blank" rel="noopener noreferrer">PDF ↗</a>`);
     }
-    if (n.code_url) {
-      btns.push(`<a class="btn-soft" href="${esc(n.code_url)}" target="_blank" rel="noopener noreferrer">Code ↗</a>`);
+    if (n.code_url && safeHttpUrl(n.code_url)) {
+      btns.push(`<a class="btn-soft" href="${esc(safeHttpUrl(n.code_url))}" target="_blank" rel="noopener noreferrer">Code ↗</a>`);
     }
     btns.push(`<button type="button" class="btn-soft" data-copy-url="${esc(src)}">Copy URL</button>`);
     if (n.path) {

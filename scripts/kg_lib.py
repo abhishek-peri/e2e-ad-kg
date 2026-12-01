@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -323,3 +324,62 @@ def iter_node_files(root: Path | None = None) -> list[Path]:
     if not nodes_dir.exists():
         return []
     return sorted(p for p in nodes_dir.rglob("*.md") if p.is_file())
+
+
+# ---------------------------------------------------------------------------
+# Security helpers: URL validation, Unicode steganography, prompt-injection scan
+# ---------------------------------------------------------------------------
+
+INVISIBLE_UNICODE_RE = re.compile(
+    r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
+)
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+DANGEROUS_HTML_RE = re.compile(
+    r"<\s*(script|iframe|object|embed|img|svg|form|meta|link|base)\b|on[a-z]+\s*=",
+    re.IGNORECASE,
+)
+MD_EXTERNAL_IMG_RE = re.compile(r"!\[[^\]]*\]\(\s*https?://", re.IGNORECASE)
+PROMPT_INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("instruction-override", re.compile(r"\b(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above|system)\s+(instructions?|prompts?|rules?)\b", re.IGNORECASE)),
+    ("role-hijack", re.compile(r"\byou\s+are\s+now\s+(in\s+)?(developer|unrestricted|jailbreak|dan)\s+mode\b", re.IGNORECASE)),
+    ("xml-delimiter-spoof", re.compile(r"</?\s*(system_?message|user_?request|developer_?instructions?)\s*>", re.IGNORECASE)),
+    ("secret-exfil-directive", re.compile(r"\b(exfiltrate|steal|dump|leak)\b.{0,40}\b(secret|token|api[_\s-]?key|credential|keychain|\.env)\b", re.IGNORECASE)),
+    ("forced-command-directive", re.compile(r"\b(immediately\s+)?(execute|run)\s+(this\s+)?(shell|bash|terminal|curl)\s+(command|script)\b", re.IGNORECASE)),
+]
+
+
+def is_safe_http_url(url: str) -> bool:
+    """Allow only clean http/https URLs with a valid hostname and no control chars."""
+    if not isinstance(url, str):
+        return False
+    u = url.strip()
+    if not u or any(ch.isspace() for ch in u):
+        return False
+    if CONTROL_CHARS_RE.search(u) or INVISIBLE_UNICODE_RE.search(u):
+        return False
+    parsed = urllib.parse.urlparse(u)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def strip_unsafe_unicode(text: str) -> str:
+    """Remove invisible Unicode steganography/BiDi overrides and ASCII control chars."""
+    cleaned = INVISIBLE_UNICODE_RE.sub("", text)
+    cleaned = CONTROL_CHARS_RE.sub("", cleaned)
+    return cleaned
+
+
+def scan_text_security(text: str) -> list[str]:
+    """Scan Markdown/text content for AI prompt-injection & exfiltration hazards."""
+    findings: list[str] = []
+    if INVISIBLE_UNICODE_RE.search(text):
+        findings.append("invisible/BiDi/tag Unicode characters detected (possible steganographic prompt injection)")
+    if "<!--" in text:
+        findings.append("hidden HTML comment ('<!--') detected (can conceal instructions from human reviewers)")
+    if DANGEROUS_HTML_RE.search(text):
+        findings.append("raw dangerous HTML tag or event handler detected")
+    if MD_EXTERNAL_IMG_RE.search(text):
+        findings.append("external Markdown image embed detected (possible tracking/exfiltration beacon)")
+    for label, pat in PROMPT_INJECTION_PATTERNS:
+        if pat.search(text):
+            findings.append(f"suspicious prompt-injection pattern ({label})")
+    return findings

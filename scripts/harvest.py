@@ -14,8 +14,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import email.utils
+import ipaddress
 import json
 import re
+import socket
 import sqlite3
 import sys
 import time
@@ -25,25 +27,84 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from kg_lib import kg_root
+from kg_lib import is_safe_http_url, kg_root, scan_text_security, strip_unsafe_unicode
 
 USER_AGENT = "e2e-ad-kg-harvester/1.0 (+local-research-kg)"
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MiB cap per feed/API response
+
+
+def _assert_public_https_url(url: str) -> None:
+    """Block non-HTTPS schemes and private/loopback/link-local SSRF targets."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError(f"Blocked non-HTTPS or malformed URL: {url!r}")
+    host = parsed.hostname.strip().lower()
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        raise ValueError(f"Blocked local hostname: {host!r}")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        # Let urlopen report standard DNS errors if offline
+        return
+    for info in infos:
+        ip_str = info[4][0]
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            raise ValueError(f"Blocked private/internal IP {ip_str} for host {host!r}")
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _assert_public_https_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+_HTTP_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
 
 
 def _http_get(url: str, timeout: int = 20) -> bytes:
+    _assert_public_https_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    with _HTTP_OPENER.open(req, timeout=timeout) as resp:
+        data = resp.read(MAX_RESPONSE_BYTES + 1)
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise ValueError(f"Response exceeded {MAX_RESPONSE_BYTES} byte safety limit: {url}")
+        return data
+
+
+def _safe_parse_xml(raw: bytes) -> ET.Element:
+    head = raw[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        raise ValueError("Blocked XML containing DOCTYPE/ENTITY declaration")
+    return ET.fromstring(raw)
 
 
 def _clean_text(text: str | None, max_len: int = 280) -> str:
     if not text:
         return ""
-    cleaned = re.sub(r"<[^>]+>", " ", text)
+    cleaned = strip_unsafe_unicode(text)
+    cleaned = re.sub(r"<!--.*?-->", " ", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    # Neutralize Markdown image beacons and raw HTML angle brackets
+    cleaned = cleaned.replace("![", "[img:").replace("<", "(").replace(">", ")")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if len(cleaned) > max_len:
         cleaned = cleaned[: max_len - 1].rstrip() + "…"
     return cleaned
+
+
+def _sanitize_candidate_text(raw_title: str | None, raw_snippet: str | None) -> tuple[str, str, bool]:
+    """Return (clean_title, clean_snippet, flagged_for_prompt_injection)."""
+    findings = scan_text_security(f"{raw_title or ''}\n{raw_snippet or ''}")
+    flagged = any("prompt-injection" in f or "steganographic" in f for f in findings)
+    title = _clean_text(raw_title, 200)
+    snippet = (
+        "[Snippet redacted: suspicious prompt-injection pattern detected — inspect original URL directly]"
+        if flagged
+        else _clean_text(raw_snippet, 280)
+    )
+    return title, snippet, flagged
 
 
 def _infer_stage_hint(title: str, abstract: str, default: str = "full-stack") -> str:
@@ -103,7 +164,7 @@ def harvest_arxiv(
         url = f"https://export.arxiv.org/api/query?{params}"
         try:
             raw = _http_get(url)
-            xml_root = ET.fromstring(raw)
+            xml_root = _safe_parse_xml(raw)
         except Exception as exc:
             print(f"[WARN] arXiv query '{qcfg['name']}' failed: {exc}", file=sys.stderr)
             continue
@@ -128,8 +189,10 @@ def harvest_arxiv(
             if pub_dt < cutoff:
                 continue
 
-            title = _clean_text(entry.findtext("atom:title", "", ns), 200)
-            summary = _clean_text(entry.findtext("atom:summary", "", ns), 280)
+            title, summary, flagged = _sanitize_candidate_text(
+                entry.findtext("atom:title", "", ns),
+                entry.findtext("atom:summary", "", ns),
+            )
             stage_hint = _infer_stage_hint(title, summary, qcfg.get("default_stage_hint", "full-stack"))
             seen_batch.add(aid)
             results.append({
@@ -141,6 +204,7 @@ def harvest_arxiv(
                 "source": f"arXiv ({qcfg['name']})",
                 "stage_hint": stage_hint,
                 "snippet": summary,
+                "flagged": flagged,
             })
         time.sleep(0.5)
 
@@ -189,14 +253,13 @@ def harvest_semantic_scholar(
             ext = cp.get("externalIds") or {}
             c_aid = ext.get("ArXiv")
             c_url = f"https://arxiv.org/abs/{c_aid}" if c_aid else (cp.get("url") or "")
-            if not c_url:
+            if not c_url or not is_safe_http_url(c_url):
                 continue
             dedup_key = c_aid or c_url.rstrip("/")
             if (c_aid and c_aid in known_arxiv) or c_url.rstrip("/") in known_urls or dedup_key in seen_batch:
                 continue
 
-            title = _clean_text(cp.get("title"), 200)
-            abstract = _clean_text(cp.get("abstract"), 280)
+            title, abstract, flagged = _sanitize_candidate_text(cp.get("title"), cp.get("abstract"))
             seen_batch.add(dedup_key)
             results.append({
                 "kind": "paper",
@@ -207,6 +270,7 @@ def harvest_semantic_scholar(
                 "source": f"S2 citing {seed['title']}",
                 "stage_hint": _infer_stage_hint(title, abstract),
                 "snippet": abstract,
+                "flagged": flagged,
             })
         time.sleep(1.0)
 
@@ -240,7 +304,7 @@ def harvest_rss(
     for feed in feeds:
         try:
             raw = _http_get(feed["url"])
-            xml_root = ET.fromstring(raw)
+            xml_root = _safe_parse_xml(raw)
         except Exception as exc:
             print(f"[WARN] RSS feed '{feed['name']}' failed: {exc}", file=sys.stderr)
             continue
@@ -268,7 +332,7 @@ def harvest_rss(
 
         for title, link, pub_str, desc in entries:
             norm_link = link.rstrip("/")
-            if not norm_link or norm_link in known_urls or norm_link in seen_batch:
+            if not norm_link or not is_safe_http_url(norm_link) or norm_link in known_urls or norm_link in seen_batch:
                 continue
             pub_dt = _parse_feed_date(pub_str)
             if pub_dt and pub_dt < cutoff:
@@ -276,16 +340,18 @@ def harvest_rss(
             blob = f"{title} {desc}".lower()
             if keywords and not any(k in blob for k in keywords):
                 continue
+            clean_title, clean_desc, flagged = _sanitize_candidate_text(title, desc)
             seen_batch.add(norm_link)
             results.append({
                 "kind": "blog",
                 "date": pub_dt.date().isoformat() if pub_dt else dt.date.today().isoformat(),
-                "title": _clean_text(title, 200),
+                "title": clean_title,
                 "url": norm_link,
                 "arxiv_id": "",
                 "source": feed["name"],
-                "stage_hint": _infer_stage_hint(title, desc, "engineering"),
-                "snippet": _clean_text(desc, 260),
+                "stage_hint": _infer_stage_hint(clean_title, clean_desc, "engineering"),
+                "snippet": clean_desc,
+                "flagged": flagged,
             })
 
     return results
@@ -309,8 +375,9 @@ def append_to_triage(root: Path, candidates: list[dict[str, Any]]) -> Path:
     lines = [f"\n## Harvested {today} ({len(candidates)} new candidate(s))\n"]
     candidates.sort(key=lambda c: (c["kind"], c["date"]), reverse=True)
     for c in candidates:
+        flag_note = " ⚠️ [FLAGGED-UNTRUSTED]" if c.get("flagged") else ""
         tag = f"[{c['kind']} | {c['stage_hint']}]"
-        lines.append(f"- [ ] **{c['title']}** {tag} ({c['date']} · {c['source']}) — [link]({c['url']})")
+        lines.append(f"- [ ] **{c['title']}** {tag}{flag_note} ({c['date']} · {c['source']}) — [link]({c['url']})")
         if c["snippet"]:
             lines.append(f"  > {c['snippet']}")
 
