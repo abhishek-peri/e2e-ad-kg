@@ -40,7 +40,7 @@ from kg_lib import (
     strip_unsafe_unicode,
 )
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 GEMINI_ENDPOINT_TMPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,48}$")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
