@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -41,6 +42,12 @@ from kg_lib import (
 )
 
 DEFAULT_MODEL = "gemini-3.8-flash"
+FALLBACK_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.8-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.0-flash",
+]
 GEMINI_ENDPOINT_TMPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,48}$")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
@@ -170,6 +177,34 @@ def _build_gemini_prompt(
     return system_instruction, user_prompt
 
 
+def _call_gemini_once(
+    api_key: str,
+    model: str,
+    body_bytes: bytes,
+    timeout: int = 60,
+) -> dict[str, Any]:
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
+        raise ValueError(f"Invalid Gemini model identifier: {model!r}")
+    url = GEMINI_ENDPOINT_TMPL.format(model=model)
+    req = urllib.request.Request(
+        url,
+        data=body_bytes,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            # Pass key strictly via header — never as a URL query parameter
+            "x-goog-api-key": api_key,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    try:
+        text = raw["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError(f"Unexpected Gemini response structure: {str(raw)[:400]}") from exc
+    return json.loads(text)
+
+
 def _call_gemini(
     api_key: str,
     model: str,
@@ -177,9 +212,6 @@ def _call_gemini(
     user_prompt: str,
     timeout: int = 60,
 ) -> dict[str, Any]:
-    if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
-        raise ValueError(f"Invalid Gemini model identifier: {model!r}")
-    url = GEMINI_ENDPOINT_TMPL.format(model=model)
     body = {
         "system_instruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -188,29 +220,53 @@ def _call_gemini(
             "responseMimeType": "application/json",
         },
     }
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            # Pass key strictly via header — never as a URL query parameter
-            "x-goog-api-key": api_key,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"Gemini API HTTP {exc.code}: {err_body}") from exc
+    body_bytes = json.dumps(body).encode("utf-8")
 
-    try:
-        text = raw["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise RuntimeError(f"Unexpected Gemini response structure: {str(raw)[:400]}") from exc
-    return json.loads(text)
+    # Build deduplicated model chain starting with requested model
+    model_chain: list[str] = []
+    for m in [model, *FALLBACK_MODELS]:
+        if m and m not in model_chain:
+            model_chain.append(m)
+
+    retry_delays = (4, 10, 20)
+    last_err: Exception | None = None
+
+    for candidate_model in model_chain:
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                result = _call_gemini_once(api_key, candidate_model, body_bytes, timeout=timeout)
+                if candidate_model != model:
+                    print(f"[INFO] Succeeded via fallback model: {candidate_model}")
+                return result
+            except urllib.error.HTTPError as exc:
+                err_body = exc.read().decode("utf-8", errors="replace")[:500]
+                last_err = RuntimeError(f"Gemini API ({candidate_model}) HTTP {exc.code}: {err_body}")
+                if exc.code in (400, 401, 403):
+                    # Auth or bad request: do not retry
+                    raise last_err from exc
+                if exc.code == 404:
+                    print(f"[WARN] Model {candidate_model} unavailable (404); trying next fallback...", file=sys.stderr)
+                    break
+                if exc.code in (429, 500, 502, 503, 504) and attempt < len(retry_delays):
+                    delay = retry_delays[attempt]
+                    print(
+                        f"[WARN] Gemini {candidate_model} returned HTTP {exc.code}; retrying in {delay}s (attempt {attempt + 1}/{len(retry_delays)})...",
+                        file=sys.stderr,
+                    )
+                    time.sleep(delay)
+                    continue
+                print(f"[WARN] Exhausted retries for {candidate_model} (HTTP {exc.code}); trying fallback...", file=sys.stderr)
+                break
+            except (urllib.error.URLError, TimeoutError) as exc:
+                last_err = RuntimeError(f"Gemini API ({candidate_model}) network error: {exc}")
+                if attempt < len(retry_delays):
+                    delay = retry_delays[attempt]
+                    print(f"[WARN] Network error on {candidate_model}; retrying in {delay}s...", file=sys.stderr)
+                    time.sleep(delay)
+                    continue
+                break
+
+    raise last_err or RuntimeError("All Gemini models failed")
 
 
 def render_validated_node(
