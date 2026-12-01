@@ -1,12 +1,12 @@
 # E2E Autonomous Driving Knowledge Graph — INDEX
 
-> Auto-generated orientation map (`37` nodes, `91` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
+> Auto-generated orientation map (`41` nodes, `100` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
 
 ## Overview Counts
 
 | Node Type | Count |
 | :--- | ---: |
-| `paper` | 8 |
+| `paper` | 12 |
 | `blog` | 3 |
 | `technique` | 8 |
 | `practice` | 3 |
@@ -16,34 +16,39 @@
 
 ## Papers by Training Stage
 
-### `pre-training` (1)
+### `pre-training` (2)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
+| [`paper/codewam`](../nodes/papers/codewam.md) | 2026-11-24 | [CodeWAM: A Code World Action Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2611.32483) ([pdf](https://arxiv.org/pdf/2611.32483)) | world-model | world-model-pretraining |
 | [`paper/gaia-1`](../nodes/papers/gaia-1.md) | 2023-09-29 | [GAIA-1: A Generative World Model for Autonomous Driving](https://arxiv.org/abs/2309.17080) ([pdf](https://arxiv.org/pdf/2309.17080)) | world-model | world-model-pretraining |
 
-### `mid-training` (5)
+### `mid-training` (7)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
+| [`paper/commit2drive`](../nodes/papers/commit2drive.md) | 2026-11-25 | [Commit2Drive: Perception-Grounded Language Decisions as Commitments for Trajectory Planning in Vision-Language-Action Driving Models](https://arxiv.org/abs/2611.34614) ([pdf](https://arxiv.org/pdf/2611.34614)) | vla | vla-cot-adaptation |
+| [`paper/geovldrive`](../nodes/papers/geovldrive.md) | 2026-11-24 | [GeoVLDrive: Geometry-Grounded Vision-Language Reasoning for Autonomous Driving](https://arxiv.org/abs/2611.32510) ([pdf](https://arxiv.org/pdf/2611.32510)) | vla | vla-cot-adaptation, vectorized-scene-planning |
 | [`paper/diffusiondrive`](../nodes/papers/diffusiondrive.md) | 2024-11-22 | [DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2411.15139) ([pdf](https://arxiv.org/pdf/2411.15139) · [code](https://github.com/hustvl/DiffusionDrive)) | diffusion-policy, modular-e2e | truncated-diffusion-planning, vectorized-scene-planning |
 | [`paper/emma`](../nodes/papers/emma.md) | 2024-10-30 | [EMMA: End-to-End Multimodal Model for Autonomous Driving](https://arxiv.org/abs/2410.23262) ([pdf](https://arxiv.org/pdf/2410.23262)) | vla | vla-cot-adaptation |
 | [`paper/hydra-mdp`](../nodes/papers/hydra-mdp.md) | 2024-06-10 | [Hydra-MDP: End-to-end Multimodal Planning with Multi-target Hydra-Distillation](https://arxiv.org/abs/2406.06978) ([pdf](https://arxiv.org/pdf/2406.06978) · [code](https://github.com/NVlabs/Hydra-MDP)) | modular-e2e, imitation-learning | multi-teacher-hydration-distillation |
 | [`paper/vad`](../nodes/papers/vad.md) | 2023-03-21 | [VAD: Vectorized Scene Representation for Efficient Autonomous Driving](https://arxiv.org/abs/2303.12077) ([pdf](https://arxiv.org/pdf/2303.12077) · [code](https://github.com/hustvl/VAD)) | modular-e2e | vectorized-scene-planning, 4d-occupancy-bev-pretraining |
 | [`paper/uniad`](../nodes/papers/uniad.md) | 2022-12-20 | [Planning-oriented Autonomous Driving (UniAD)](https://arxiv.org/abs/2212.10156) ([pdf](https://arxiv.org/pdf/2212.10156) · [code](https://github.com/OpenDriveLab/UniAD)) | modular-e2e | 4d-occupancy-bev-pretraining |
 
-### `post-training` (3)
+### `post-training` (4)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
+| [`paper/axe-alpasim-challenge`](../nodes/papers/axe-alpasim-challenge.md) | 2026-11-23 | [AXE: AlpaSim E2E Closed Loop Challenge Technical Report](https://arxiv.org/abs/2611.30511) ([pdf](https://arxiv.org/pdf/2611.30511)) | rl-e2e, imitation-learning | closed-loop-rl-post-training |
 | [`paper/rad`](../nodes/papers/rad.md) | 2025-02-18 | [RAD: Training an End-to-End Autonomous Driving Policy via Reinforcement Learning in a 3DGS World Model](https://arxiv.org/abs/2502.13144) ([pdf](https://arxiv.org/pdf/2502.13144)) | rl-e2e, world-model | closed-loop-rl-post-training, world-model-pretraining |
 | [`paper/diffusiondrive`](../nodes/papers/diffusiondrive.md) | 2024-11-22 | [DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2411.15139) ([pdf](https://arxiv.org/pdf/2411.15139) · [code](https://github.com/hustvl/DiffusionDrive)) | diffusion-policy, modular-e2e | truncated-diffusion-planning, vectorized-scene-planning |
 | [`paper/hydra-mdp`](../nodes/papers/hydra-mdp.md) | 2024-06-10 | [Hydra-MDP: End-to-end Multimodal Planning with Multi-target Hydra-Distillation](https://arxiv.org/abs/2406.06978) ([pdf](https://arxiv.org/pdf/2406.06978) · [code](https://github.com/NVlabs/Hydra-MDP)) | modular-e2e, imitation-learning | multi-teacher-hydration-distillation |
 
-### `full-stack` (2)
+### `full-stack` (3)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
+| [`paper/axe-alpasim-challenge`](../nodes/papers/axe-alpasim-challenge.md) | 2026-11-23 | [AXE: AlpaSim E2E Closed Loop Challenge Technical Report](https://arxiv.org/abs/2611.30511) ([pdf](https://arxiv.org/pdf/2611.30511)) | rl-e2e, imitation-learning | closed-loop-rl-post-training |
 | [`paper/emma`](../nodes/papers/emma.md) | 2024-10-30 | [EMMA: End-to-End Multimodal Model for Autonomous Driving](https://arxiv.org/abs/2410.23262) ([pdf](https://arxiv.org/pdf/2410.23262)) | vla | vla-cot-adaptation |
 | [`paper/uniad`](../nodes/papers/uniad.md) | 2022-12-20 | [Planning-oriented Autonomous Driving (UniAD)](https://arxiv.org/abs/2212.10156) ([pdf](https://arxiv.org/pdf/2212.10156) · [code](https://github.com/OpenDriveLab/UniAD)) | modular-e2e | 4d-occupancy-bev-pretraining |
 
@@ -104,14 +109,14 @@
 | Node ID | Type | Degree | Title |
 | :--- | :--- | ---: | :--- |
 | `paper/diffusiondrive` | `paper` | 12 | DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving |
+| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 11 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
 | `paper/vad` | `paper` | 11 | VAD: Vectorized Scene Representation for Efficient Autonomous Driving |
-| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 10 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
 | `failure_mode/long-tail-data-scarcity` | `failure_mode` | 9 | Long-Tail Rare Event Scarcity |
 | `paper/hydra-mdp` | `paper` | 9 | Hydra-MDP: End-to-end Multimodal Planning with Multi-target Hydra-Distillation |
 | `blog/waymo-foundation-model-safety` | `blog` | 7 | Waymo Engineering: Scaling Foundation Models, Closed-Loop Simulation & Safety Validation |
 | `paper/uniad` | `paper` | 7 | Planning-oriented Autonomous Driving (UniAD) |
+| `technique/world-model-pretraining` | `technique` | 7 | Generative World Model Pre-Training (Video / 4D Token Forecasting) |
 | `paper/emma` | `paper` | 6 | EMMA: End-to-End Multimodal Model for Autonomous Driving |
 | `paper/rad` | `paper` | 6 | RAD: Training an End-to-End Autonomous Driving Policy via Reinforcement Learning in a 3DGS World Model |
-| `technique/world-model-pretraining` | `technique` | 6 | Generative World Model Pre-Training (Video / 4D Token Forecasting) |
+| `technique/vla-cot-adaptation` | `technique` | 6 | VLM/VLA Driving Adaptation with CoT Reasoning & Waypoint Tokenization |
 | `benchmark/nuscenes` | `benchmark` | 5 | nuScenes Open-Loop Planning |
-| `blog/wayve-gaia-world-models` | `blog` | 5 | Wayve Engineering: Scaling Embodied World Models & Fleet Data Engines for E2E Driving |
