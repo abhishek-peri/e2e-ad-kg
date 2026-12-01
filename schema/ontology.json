@@ -1,0 +1,135 @@
+{
+  "version": "1.0",
+  "description": "Ontology for End-to-End Autonomous Driving Knowledge Graph covering Pre-training, Mid-training, Post-training research and Engineering Practices.",
+  "node_types": {
+    "paper": {
+      "dir": "papers",
+      "required_fields": ["id", "type", "title", "stage"],
+      "optional_fields": [
+        "date", "venue", "arxiv_id", "url", "code_url", "authors",
+        "paradigm", "eng_area", "read_status", "tags", "summary", "edges"
+      ]
+    },
+    "blog": {
+      "dir": "blogs",
+      "required_fields": ["id", "type", "title", "eng_area"],
+      "optional_fields": [
+        "date", "url", "authors", "stage", "paradigm",
+        "read_status", "tags", "summary", "edges"
+      ]
+    },
+    "technique": {
+      "dir": "techniques",
+      "required_fields": ["id", "type", "title", "stage"],
+      "optional_fields": ["paradigm", "tags", "summary", "edges"]
+    },
+    "practice": {
+      "dir": "practices",
+      "required_fields": ["id", "type", "title", "eng_area"],
+      "optional_fields": ["stage", "tags", "summary", "edges"]
+    },
+    "benchmark": {
+      "dir": "benchmarks",
+      "required_fields": ["id", "type", "title"],
+      "optional_fields": ["date", "url", "eval_mode", "metrics", "tags", "summary", "edges"]
+    },
+    "failure_mode": {
+      "dir": "failure_modes",
+      "required_fields": ["id", "type", "title"],
+      "optional_fields": ["stage", "severity", "tags", "summary", "edges"]
+    },
+    "org": {
+      "dir": "orgs",
+      "required_fields": ["id", "type", "title"],
+      "optional_fields": ["url", "org_type", "tags", "summary", "edges"]
+    }
+  },
+  "enums": {
+    "stage": [
+      "pre-training",
+      "mid-training",
+      "post-training",
+      "full-stack",
+      "cross-cutting"
+    ],
+    "paradigm": [
+      "modular-e2e",
+      "vla",
+      "world-model",
+      "diffusion-policy",
+      "rl-e2e",
+      "occupancy-e2e",
+      "dual-system",
+      "imitation-learning"
+    ],
+    "eng_area": [
+      "data-engine",
+      "simulation",
+      "training-infra",
+      "eval-harness",
+      "distillation-deployment",
+      "safety-guardrails",
+      "labeling-curation",
+      "architecture"
+    ],
+    "read_status": [
+      "triage",
+      "skimmed",
+      "deep-read",
+      "reference"
+    ],
+    "eval_mode": [
+      "open-loop",
+      "closed-loop-sim",
+      "pseudo-closed-loop",
+      "real-world",
+      "hybrid"
+    ]
+  },
+  "edge_types": {
+    "builds_on": {
+      "description": "Direct architectural, algorithmic, or conceptual predecessor",
+      "inverse": "built_upon_by"
+    },
+    "uses_technique": {
+      "description": "Paper, blog, or practice uses a specific pre/mid/post-training technique",
+      "inverse": "used_by"
+    },
+    "addresses_failure_mode": {
+      "description": "Node directly mitigates, analyzes, or solves a known failure mode",
+      "inverse": "addressed_by"
+    },
+    "evaluated_on": {
+      "description": "Paper or system is evaluated on a benchmark (supports optional metrics dict)",
+      "inverse": "evaluates"
+    },
+    "compares_against": {
+      "description": "Evaluates directly against another baseline/method",
+      "inverse": "compared_by"
+    },
+    "contradicts": {
+      "description": "Critiques, disproves, or challenges core claims of another node",
+      "inverse": "contradicted_by"
+    },
+    "documents_practice": {
+      "description": "Blog or paper documents a concrete engineering practice or anti-pattern",
+      "inverse": "documented_by"
+    },
+    "implements_practice": {
+      "description": "System or paper implements an engineering practice",
+      "inverse": "implemented_by"
+    },
+    "distills_from": {
+      "description": "Distills knowledge, trajectories, or representations from another model/paradigm",
+      "inverse": "distilled_into"
+    },
+    "authored_by_org": {
+      "description": "Links a paper, blog, or benchmark to its authoring organization/lab",
+      "inverse": "authored"
+    },
+    "related_to": {
+      "description": "General semantic link when no stricter edge type fits",
+      "inverse": "related_to"
+    }
+  }
+}

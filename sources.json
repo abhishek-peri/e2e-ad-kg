@@ -1,0 +1,68 @@
+{
+  "arxiv_queries": [
+    {
+      "name": "e2e_autonomous_driving",
+      "query": "(ti:\"end-to-end\" OR abs:\"end-to-end\") AND (ti:\"autonomous driving\" OR abs:\"autonomous driving\") AND (cat:cs.CV OR cat:cs.RO)",
+      "max_results": 20,
+      "default_stage_hint": "full-stack"
+    },
+    {
+      "name": "vla_driving",
+      "query": "(ti:\"vision-language-action\" OR abs:\"vision-language-action\" OR ti:\"VLA\") AND (ti:\"autonomous driving\" OR abs:\"autonomous driving\") AND (cat:cs.CV OR cat:cs.RO)",
+      "max_results": 20,
+      "default_stage_hint": "mid-training"
+    },
+    {
+      "name": "world_models_driving",
+      "query": "(ti:\"world model\" OR abs:\"world model\") AND (ti:\"autonomous driving\" OR abs:\"autonomous driving\") AND (cat:cs.CV OR cat:cs.RO)",
+      "max_results": 20,
+      "default_stage_hint": "pre-training"
+    },
+    {
+      "name": "rl_post_training_driving",
+      "query": "(ti:\"reinforcement learning\" OR abs:\"GRPO\" OR abs:\"DPO\" OR abs:\"post-training\" OR abs:\"closed-loop\") AND (ti:\"autonomous driving\" OR abs:\"end-to-end autonomous driving\") AND (cat:cs.CV OR cat:cs.RO OR cat:cs.LG)",
+      "max_results": 20,
+      "default_stage_hint": "post-training"
+    },
+    {
+      "name": "diffusion_planning_driving",
+      "query": "(ti:\"diffusion\" OR ti:\"flow matching\") AND (ti:\"autonomous driving\" OR abs:\"trajectory planning\") AND (cat:cs.CV OR cat:cs.RO)",
+      "max_results": 15,
+      "default_stage_hint": "mid-training"
+    }
+  ],
+  "semantic_scholar_seeds": [
+    { "id": "paper/uniad", "arxiv_id": "2212.10156", "title": "UniAD" },
+    { "id": "paper/vad", "arxiv_id": "2303.12077", "title": "VAD" },
+    { "id": "paper/hydra-mdp", "arxiv_id": "2406.06978", "title": "Hydra-MDP" },
+    { "id": "paper/diffusiondrive", "arxiv_id": "2411.15139", "title": "DiffusionDrive" },
+    { "id": "paper/emma", "arxiv_id": "2410.23262", "title": "EMMA" },
+    { "id": "paper/gaia-1", "arxiv_id": "2309.17080", "title": "GAIA-1" }
+  ],
+  "rss_feeds": [
+    {
+      "name": "Wayve Blog",
+      "url": "https://wayve.ai/feed/",
+      "org": "org/wayve",
+      "keywords": ["driving", "embodied", "gaia", "lingo", "world model", "foundation", "end-to-end", "ai", "model", "training", "data"]
+    },
+    {
+      "name": "NVIDIA Technical Blog",
+      "url": "https://developer.nvidia.com/blog/feed/",
+      "org": "org/nvidia",
+      "keywords": ["autonomous", "driving", "cosmos", "drive", "av", "world model", "simulation", "vla", "physical ai"]
+    },
+    {
+      "name": "Waymo Blog",
+      "url": "https://waymo.com/blog/rss.xml",
+      "org": "org/waymo",
+      "keywords": ["foundation", "model", "emma", "simulation", "safety", "scaling", "rl", "planning", "driver", "research"]
+    },
+    {
+      "name": "Hugging Face Blog",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "org": null,
+      "keywords": ["robotics", "vla", "world model", "grpo", "post-training", "diffusion", "autonomous", "driving", "lerobot"]
+    }
+  ]
+}

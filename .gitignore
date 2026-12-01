@@ -1,0 +1,11 @@
+# Compiled binary / site artifacts (rebuilt cleanly by `python3 scripts/kg.py build`)
+built/graph.db
+built/graph.html
+built/graph.json
+_site/
+
+# Python caches & OS files
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/

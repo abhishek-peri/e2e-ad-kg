@@ -1,0 +1,67 @@
+name: Weekly Paper & Engineering Blog Harvest
+
+on:
+  schedule:
+    # Runs every Monday at 14:00 UTC (6:00 AM PT / 9:00 AM ET)
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Lookback window in days"
+        required: false
+        default: "14"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build local graph index for deduplication
+        run: python3 scripts/kg.py build
+
+      - name: Harvest new arXiv, Semantic Scholar & AV blog candidates
+        env:
+          LOOKBACK_DAYS: ${{ inputs.days || '14' }}
+        run: python3 scripts/harvest.py --days "${LOOKBACK_DAYS}"
+
+      - name: Open Pull Request if new candidates were found
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet inbox/triage.md; then
+            echo "No new candidates found."
+            exit 0
+          fi
+
+          DATE_STR=$(date -u +%Y-%m-%d)
+          BRANCH="harvest/${DATE_STR}"
+
+          git config user.name "e2e-ad-kg-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add inbox/triage.md
+          git commit -m "chore(harvest): add E2E AD candidates for ${DATE_STR}"
+          git push --force origin "${BRANCH}"
+
+          if gh pr list --head "${BRANCH}" --state open --json number --jq 'length' | grep -q '^0$'; then
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "Weekly E2E AD Harvest — ${DATE_STR}" \
+              --body "Automated harvest of new End-to-End Autonomous Driving papers (arXiv + Semantic Scholar) and AV engineering blog posts.\n\n**Next step:** Merge this PR (or check out the branch) and ask your agent to triage and ingest the best items from \`inbox/triage.md\`."
+          else
+            echo "Open PR already exists for ${BRANCH}; updated branch."
+          fi
