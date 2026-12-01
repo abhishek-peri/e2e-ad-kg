@@ -393,6 +393,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--skip-s2", action="store_true", help="Skip Semantic Scholar citation lookup")
     parser.add_argument("--skip-rss", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="Print candidates without modifying inbox/triage.md")
+    parser.add_argument("--json-out", default="", help="Optional path to write harvested candidates as JSON for auto_ingest.py")
     args = parser.parse_args(argv)
 
     root = kg_root()
@@ -416,6 +417,11 @@ def main(argv: list[str] | None = None) -> None:
         candidates.extend(harvest_rss(sources.get("rss_feeds", []), cutoff, known_urls))
 
     print(f"Found {len(candidates)} new deduplicated candidate(s) (last {args.days} days).")
+    if args.json_out:
+        out_p = Path(args.json_out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(candidates, indent=2), encoding="utf-8")
+        print(f"Wrote candidate JSON to {out_p}")
     if args.dry_run:
         for c in candidates:
             print(f"  - [{c['kind']}|{c['stage_hint']}] ({c['date']}) {c['title']} -> {c['url']}")

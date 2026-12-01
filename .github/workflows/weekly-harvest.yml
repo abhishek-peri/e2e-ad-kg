@@ -1,5 +1,7 @@
 name: Weekly Paper & Engineering Blog Harvest
 
+# SECURITY: Never add pull_request / pull_request_target triggers here so
+# untrusted fork PRs can never access secrets.GEMINI_API_KEY.
 on:
   schedule:
     # Runs every Monday at 14:00 UTC (6:00 AM PT / 9:00 AM ET)
@@ -10,14 +12,24 @@ on:
         description: "Lookback window in days"
         required: false
         default: "14"
+      max_items:
+        description: "Max new nodes for Gemini auto-ingestion"
+        required: false
+        default: "5"
+      auto_merge:
+        description: "Automatically merge PR to main if all tests & strict checks pass"
+        type: boolean
+        required: false
+        default: false
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
-  harvest:
+  harvest-and-curate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,14 +47,35 @@ jobs:
       - name: Harvest new arXiv, Semantic Scholar & AV blog candidates
         env:
           LOOKBACK_DAYS: ${{ inputs.days || '14' }}
-        run: python3 scripts/harvest.py --days "${LOOKBACK_DAYS}"
+        run: python3 scripts/harvest.py --days "${LOOKBACK_DAYS}" --json-out /tmp/harvest.json
 
-      - name: Open Pull Request if new candidates were found
+      - name: Auto-curate & draft high-signal nodes via Gemini (if GEMINI_API_KEY is set)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAX_ITEMS: ${{ inputs.max_items || '5' }}
+        run: |
+          if [ -n "${GEMINI_API_KEY}" ]; then
+            python3 scripts/auto_ingest.py \
+              --candidates /tmp/harvest.json \
+              --max-items "${MAX_ITEMS}" \
+              --summary-out /tmp/ingest_summary.md
+          else
+            echo "GEMINI_API_KEY secret not set; skipping LLM auto-ingestion (triage-only mode)."
+            echo "_Auto-ingestion skipped (`GEMINI_API_KEY` secret not configured)._" > /tmp/ingest_summary.md
+          fi
+
+      - name: Validate graph & run security test suite
+        run: |
+          python3 scripts/kg.py validate --strict
+          python3 -m unittest discover -s tests -v
+
+      - name: Open Pull Request (and optionally auto-merge)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTO_MERGE: ${{ inputs.auto_merge || false }}
         run: |
-          if git diff --quiet inbox/triage.md; then
-            echo "No new candidates found."
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard nodes/)" ]; then
+            echo "No new candidates or nodes found."
             exit 0
           fi
 
@@ -52,16 +85,28 @@ jobs:
           git config user.name "e2e-ad-kg-bot"
           git config user.email "actions@users.noreply.github.com"
           git checkout -B "${BRANCH}"
-          git add inbox/triage.md
-          git commit -m "chore(harvest): add E2E AD candidates for ${DATE_STR}"
+          git add inbox/triage.md nodes/ built/INDEX.md
+          git commit -m "chore(harvest): curate E2E AD updates for ${DATE_STR}"
           git push --force origin "${BRANCH}"
 
-          if gh pr list --head "${BRANCH}" --state open --json number --jq 'length' | grep -q '^0$'; then
-            gh pr create \
+          SUMMARY=$(cat /tmp/ingest_summary.md 2>/dev/null || echo "")
+          PR_BODY=$(printf "Automated weekly harvest and zero-trust Gemini curation for **%s**.\n\n%s\n\n---\n- All newly drafted nodes passed \`kg.py validate --strict\` (schema, URL allowlist, prompt-injection & steganography scanner) and unit tests.\n- Merging this PR triggers automatic GitHub Pages deployment." "${DATE_STR}" "${SUMMARY}")
+
+          EXISTING_PR=$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')
+          if [ -z "${EXISTING_PR}" ]; then
+            PR_URL=$(gh pr create \
               --base main \
               --head "${BRANCH}" \
               --title "Weekly E2E AD Harvest — ${DATE_STR}" \
-              --body "Automated harvest of new End-to-End Autonomous Driving papers (arXiv + Semantic Scholar) and AV engineering blog posts.\n\n**Next step:** Merge this PR (or check out the branch) and ask your agent to triage and ingest the best items from \`inbox/triage.md\`."
+              --body "${PR_BODY}")
+            echo "Created PR: ${PR_URL}"
+            PR_NUM=$(basename "${PR_URL}")
           else
-            echo "Open PR already exists for ${BRANCH}; updated branch."
+            gh pr edit "${EXISTING_PR}" --body "${PR_BODY}"
+            PR_NUM="${EXISTING_PR}"
+            echo "Updated existing PR #${PR_NUM}"
+          fi
+
+          if [ "${AUTO_MERGE}" = "true" ]; then
+            gh pr merge "${PR_NUM}" --squash --delete-branch
           fi

@@ -32,7 +32,17 @@ python3 scripts/harvest.py --days 14
 This repo includes two GitHub Actions workflows under `.github/workflows/`:
 
 1. **`deploy.yml`** — On every push to `main`, runs unit tests + `kg.py validate --strict`, compiles `graph.html` (with `GitHub Note ↗` links pointing directly to your repo's Markdown files), and deploys to **GitHub Pages**.
-2. **`weekly-harvest.yml`** — Runs every Monday at 14:00 UTC (or manually via the **Actions** tab), harvests new deduplicated papers & AV engineering blogs into `inbox/triage.md`, and opens a Pull Request for review.
+2. **`weekly-harvest.yml`** — Runs every Monday at 14:00 UTC (or manually via the **Actions** tab), harvests new deduplicated papers & AV engineering blogs into `inbox/triage.md`, optionally runs **zero-trust Gemini auto-curation** (`scripts/auto_ingest.py`) when `GEMINI_API_KEY` is configured as a repo secret, validates all drafted nodes with `kg.py validate --strict`, and opens a ready-to-merge Pull Request.
+
+### Optional: Enable Hands-Free Gemini Auto-Curation
+
+Create a **dedicated** Gemini API key in Google AI Studio (with a spending/quota limit) and store it encrypted in GitHub Actions Secrets:
+
+```bash
+gh secret set GEMINI_API_KEY --repo abhishek-peri/e2e-ad-kg
+```
+
+`weekly-harvest.yml` never triggers on `pull_request` events, passes the key strictly via the `x-goog-api-key` header, and validates every generated node against `schema/ontology.json`, verified harvester URLs, and the prompt-injection scanner before opening a PR.
 
 ### One-Time GitHub Setup (~2 minutes)
 
