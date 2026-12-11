@@ -170,7 +170,60 @@ def validate_graph(root: Path, strict: bool = False) -> tuple[list[str], list[st
             if degree[nid] == 0:
                 warnings.append(f"[ORPHAN] {rel}: node {nid!r} has 0 edges")
 
+    # Validate 6-slide decks if present
+    decks_dir = root / "decks"
+    deck_schema_path = root / "schema" / "deck_schema.json"
+    if decks_dir.exists() and deck_schema_path.exists():
+        deck_schema = json.loads(deck_schema_path.read_text(encoding="utf-8"))
+        for dp in sorted(decks_dir.glob("*.json")):
+            drel = str(dp.relative_to(root))
+            try:
+                deck = json.loads(dp.read_text(encoding="utf-8"))
+            except Exception as exc:
+                errors.append(f"[DECK-JSON] {drel}: {exc}")
+                continue
+            dnid = str(deck.get("node_id") or "")
+            if dnid not in seen_ids:
+                errors.append(f"[DECK-NODE] {drel}: node_id {dnid!r} not found in graph")
+            slides = deck.get("slides")
+            if not isinstance(slides, dict):
+                errors.append(f"[DECK-SLIDES] {drel}: missing 'slides' mapping")
+                continue
+            for sspec in deck_schema["slides"]:
+                skey = sspec["key"]
+                sdata = slides.get(skey)
+                if not isinstance(sdata, dict):
+                    errors.append(f"[DECK-SLIDE] {drel}: missing slide {skey!r}")
+                    continue
+                for req in sspec["required_fields"]:
+                    if req not in sdata or sdata[req] in (None, "", []):
+                        errors.append(f"[DECK-REQ] {drel}: slide {skey!r} missing {req!r}")
+                fig = sdata.get("figure")
+                if fig:
+                    fpath = str((fig or {}).get("path") or "")
+                    if ".." in fpath or fpath.startswith("/") or not fpath.startswith("assets/decks/"):
+                        errors.append(f"[DECK-FIG] {drel}: unsafe figure path {fpath!r}")
+                    elif not (root / fpath).exists():
+                        errors.append(f"[DECK-FIG] {drel}: missing figure file {fpath!r}")
+            for finding in scan_text_security(dp.read_text(encoding="utf-8")):
+                errors.append(f"[DECK-SEC] {drel}: {finding}")
+
     return errors, warnings
+
+
+def _load_decks_map(root: Path) -> dict[str, dict[str, Any]]:
+    decks_dir = root / "decks"
+    if not decks_dir.exists():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for dp in sorted(decks_dir.glob("*.json")):
+        try:
+            d = json.loads(dp.read_text(encoding="utf-8"))
+            if d.get("node_id"):
+                out[str(d["node_id"])] = d
+        except Exception:
+            continue
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -349,8 +402,9 @@ def build_graph(root: Path, repo_url: str = "") -> dict[str, Any]:
     # Also regenerate default interactive HTML explorer so it stays in sync
     viz_nodes = []
     body_map = {str(r["meta"]["id"]): r["body"] for r in records}
+    decks_map = _load_decks_map(root)
     for n in json_nodes:
-        viz_nodes.append({**n, "body": body_map.get(n["id"], "")})
+        viz_nodes.append({**n, "body": body_map.get(n["id"], ""), "deck": decks_map.get(n["id"])})
     (built_dir / "graph.html").write_text(
         _render_interactive_html({"nodes": viz_nodes, "edges": json_edges}, repo_url=repo_url),
         encoding="utf-8",
@@ -1042,10 +1096,11 @@ def cmd_viz(root: Path, args: argparse.Namespace) -> None:
         build_graph(root)
     graph_data = json.loads(graph_json_path.read_text(encoding="utf-8"))
 
-    # Attach Markdown body from graph.db so users can inspect full notes inline
+    # Attach Markdown body and 6-slide decks so users can inspect full notes & slides inline
     conn = _connect_db(root)
     body_map = {r["id"]: r["body"] for r in conn.execute("SELECT id, body FROM nodes")}
     conn.close()
+    decks_map = _load_decks_map(root)
 
     # Optional filtering
     allowed_ids = {n["id"] for n in graph_data["nodes"]}
@@ -1059,7 +1114,11 @@ def cmd_viz(root: Path, args: argparse.Namespace) -> None:
         allowed_ids = {n["id"] for n in graph_data["nodes"] if n["type"] == args.type}
 
     filtered = {
-        "nodes": [{**n, "body": body_map.get(n["id"], "")} for n in graph_data["nodes"] if n["id"] in allowed_ids],
+        "nodes": [
+            {**n, "body": body_map.get(n["id"], ""), "deck": decks_map.get(n["id"])}
+            for n in graph_data["nodes"]
+            if n["id"] in allowed_ids
+        ],
         "edges": [
             e for e in graph_data["edges"]
             if e["source"] in allowed_ids and e["target"] in allowed_ids
@@ -1081,7 +1140,7 @@ def _render_interactive_html(data: dict[str, Any], repo_url: str = "") -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>E2E Autonomous Driving — Knowledge Graph</title>
 <style>
   :root {
@@ -1545,6 +1604,158 @@ def _render_interactive_html(data: dict[str, Any], repo_url: str = "") -> str:
     #sidebar { width: 340px; }
     #stage-bar { left: auto; right: 16px; top: 64px; transform: none; }
   }
+
+  /* Keynote-Style 6-Slide Deck Modal */
+  .deck-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px;
+    background: var(--wiki-bg); color: var(--wiki-text); margin-left: 5px; vertical-align: middle;
+  }
+  .btn-deck {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px; border-radius: 9px;
+    background: linear-gradient(135deg, #af52de 0%, #007aff 100%);
+    color: #ffffff; border: none; text-decoration: none;
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+  }
+  .btn-deck:hover { opacity: 0.92; }
+  .btn-deck:active { transform: scale(0.97); }
+
+  #deck-modal {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(0, 0, 0, 0.56);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  #deck-modal.open { display: flex; }
+  .deck-shell {
+    width: min(1140px, 96vw);
+    height: min(690px, 92vh);
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 22px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .deck-topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .deck-steps { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .deck-step-btn {
+    border: none; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 5px 10px; border-radius: 8px; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .deck-step-btn:hover { background: var(--surface-hover); color: var(--text); }
+  .deck-step-btn.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 650; }
+  .deck-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .deck-stage {
+    flex: 1; overflow-y: auto; padding: 28px 36px 24px;
+    display: flex; flex-direction: column;
+  }
+  .deck-slide-kicker {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--accent-text); margin-bottom: 6px;
+  }
+  .deck-slide-h {
+    font-size: 26px; font-weight: 700; letter-spacing: -0.025em;
+    color: var(--text); margin: 0 0 18px; line-height: 1.22;
+  }
+  .deck-hero-wrap {
+    flex: 1; display: flex; flex-direction: column; justify-content: center; max-width: 920px;
+  }
+  .deck-hero-title {
+    font-size: 34px; font-weight: 750; letter-spacing: -0.03em;
+    line-height: 1.16; margin: 10px 0 12px; color: var(--text);
+  }
+  .deck-hero-sub { font-size: 18px; color: var(--text-secondary); line-height: 1.45; margin: 0 0 14px; }
+  .deck-hero-authors { font-size: 13.5px; color: var(--text-tertiary); margin-bottom: 26px; }
+  .deck-callout {
+    background: var(--surface-subtle); border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 14px; padding: 16px 20px;
+  }
+  .deck-callout-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--accent-text); margin-bottom: 6px;
+  }
+  .deck-callout-text { font-size: 18px; font-weight: 600; color: var(--text); line-height: 1.4; }
+
+  .deck-grid-2 {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 22px; flex: 1; align-items: start;
+  }
+  .deck-grid-2.wide-fig { grid-template-columns: 0.92fr 1.08fr; }
+  @media (max-width: 820px) { .deck-grid-2, .deck-grid-2.wide-fig { grid-template-columns: 1fr; } }
+
+  .deck-card {
+    background: var(--surface-subtle); border: 1px solid var(--border);
+    border-radius: 15px; padding: 16px 18px;
+  }
+  .deck-card + .deck-card { margin-top: 12px; }
+  .deck-card h4 {
+    font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    margin: 0 0 8px; color: var(--accent-text);
+  }
+  .deck-card h4.red { color: #ff453a; }
+  .deck-card h4.green { color: #30d158; }
+  .deck-card h4.purple { color: #bf5af2; }
+  .deck-card h4.orange { color: #ff9f0a; }
+  .deck-list { margin: 0; padding-left: 18px; color: var(--text); font-size: 14px; line-height: 1.55; }
+  .deck-list li { margin: 6px 0; }
+  .deck-io { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; font-size: 13.5px; color: var(--text-secondary); }
+  .deck-io strong { color: var(--text); }
+  .deck-eq {
+    margin-top: 12px; padding: 10px 14px; border-radius: 10px;
+    background: var(--wiki-bg); color: var(--wiki-text);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    font-size: 12.5px; font-weight: 600; overflow-x: auto;
+  }
+  .deck-fig-box {
+    background: #ffffff; border: 1px solid var(--border);
+    border-radius: 15px; padding: 12px; text-align: center;
+  }
+  .deck-fig-box img {
+    max-width: 100%; max-height: 410px; object-fit: contain; border-radius: 8px;
+    cursor: zoom-in; display: block; margin: 0 auto;
+  }
+  .deck-fig-cap {
+    font-size: 11.5px; color: #52525b; margin-top: 8px; line-height: 1.4; text-align: left;
+  }
+
+  .deck-table-wrap { overflow-x: auto; margin-top: 12px; border-radius: 12px; border: 1px solid var(--border); }
+  .deck-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .deck-table th {
+    background: var(--surface-hover); color: var(--text); font-weight: 650;
+    text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-strong);
+  }
+  .deck-table td {
+    padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text-secondary);
+  }
+  .deck-table tr:last-child td { border-bottom: none; }
+  .deck-table tr.ours td { color: var(--text); font-weight: 650; background: var(--accent-soft); }
+
+  .deck-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 18px; border-top: 1px solid var(--border);
+    background: var(--surface); font-size: 12px; color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+  .deck-nav-btns { display: flex; align-items: center; gap: 8px; }
+  #img-lightbox {
+    position: fixed; inset: 0; z-index: 80; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(0, 0, 0, 0.85); cursor: zoom-out;
+  }
+  #img-lightbox.open { display: flex; }
+  #img-lightbox img { max-width: 94vw; max-height: 92vh; border-radius: 12px; background: #ffffff; padding: 10px; }
 </style>
 </head>
 <body>
@@ -1594,6 +1805,30 @@ def _render_interactive_html(data: dict[str, Any], repo_url: str = "") -> str:
 </div>
 
 <div id="tooltip" class="glass"></div>
+
+<div id="deck-modal" role="dialog" aria-modal="true" aria-label="6-Slide Paper Brief">
+  <div class="deck-shell">
+    <div class="deck-topbar">
+      <div class="deck-steps" id="deckSteps"></div>
+      <div class="deck-actions">
+        <a class="btn-soft" id="deckPptxLink" download style="display:none">↓ .pptx</a>
+        <a class="btn-soft" id="deckSrcLink" target="_blank" rel="noopener noreferrer" style="display:none">Paper ↗</a>
+        <button type="button" class="icon-btn" id="deckCloseBtn" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="deck-stage" id="deckStage"></div>
+    <div class="deck-footer">
+      <span id="deckFooterTitle"></span>
+      <div class="deck-nav-btns">
+        <span style="color:var(--text-tertiary);margin-right:6px">← / → keys</span>
+        <button type="button" class="btn-soft" id="deckPrevBtn">‹ Prev</button>
+        <span id="deckCounter" style="min-width:44px;text-align:center;font-weight:600">1 / 6</span>
+        <button type="button" class="btn-primary" id="deckNextBtn">Next ›</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="img-lightbox"><img id="lightboxImg" alt="Zoomed figure" /></div>
 
 <script>
 const GRAPH = __GRAPH_PAYLOAD__;
@@ -1734,6 +1969,13 @@ function noteUrl(n) {
     return safeBase ? (safeBase + "/" + n.path) : "";
   }
   return "../" + n.path;
+}
+function assetUrl(relPath) {
+  if (!relPath || relPath.includes("..")) return "";
+  return REPO_URL ? ("./" + relPath) : ("../" + relPath);
+}
+function pptxUrl(slug) {
+  return REPO_URL ? ("./pptx/" + slug + ".pptx") : ("./pptx/" + slug + ".pptx");
 }
 function shortDomain(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
@@ -2049,6 +2291,12 @@ function bindInteractiveLinks(container) {
       }
     });
   });
+  container.querySelectorAll("[data-open-deck]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-open-deck");
+      if (id && nodeById[id] && nodeById[id].deck) openDeck(nodeById[id]);
+    });
+  });
   container.querySelectorAll("[data-copy-url]").forEach(btn => {
     btn.addEventListener("click", () => {
       const url = btn.getAttribute("data-copy-url");
@@ -2090,7 +2338,7 @@ function renderFilteredList() {
             <div class="rel-card-main">
               <span class="dot" style="background:${nodeColor(n.type)}"></span>
               <div style="min-width:0">
-                <div class="rel-card-title">${esc(n.title)}</div>
+                <div class="rel-card-title">${esc(n.title)}${n.deck ? '<span class="deck-badge">6-Slide</span>' : ''}</div>
                 <div class="rel-card-sub">${esc(subBits)}</div>
               </div>
             </div>
@@ -2132,7 +2380,11 @@ function showDetails(n, panToNode = false) {
   let sourceBoxHtml = "";
   if (src) {
     const primaryLabel = n.type === "paper" ? "Read Paper ↗" : (n.type === "blog" ? "Read Blog ↗" : "Visit Source ↗");
-    const btns = [`<a class="btn-primary" href="${esc(src)}" target="_blank" rel="noopener noreferrer">${primaryLabel}</a>`];
+    const btns = [];
+    if (n.deck) {
+      btns.push(`<button type="button" class="btn-deck" data-open-deck="${esc(n.id)}">▶ 6-Slide Brief</button>`);
+    }
+    btns.push(`<a class="btn-primary" href="${esc(src)}" target="_blank" rel="noopener noreferrer">${primaryLabel}</a>`);
     if (n.arxiv_id) {
       btns.push(`<a class="btn-soft" href="https://arxiv.org/pdf/${esc(n.arxiv_id)}" target="_blank" rel="noopener noreferrer">PDF ↗</a>`);
     }
@@ -2340,8 +2592,200 @@ function toggleSidebar(collapse) {
 document.getElementById("hideSidebarBtn").addEventListener("click", () => toggleSidebar(true));
 document.getElementById("openSidebarBtn").addEventListener("click", () => toggleSidebar(false));
 
+// Keynote-Style 6-Slide Deck Viewer
+const deckModal = document.getElementById("deck-modal");
+const deckStepsEl = document.getElementById("deckSteps");
+const deckStageEl = document.getElementById("deckStage");
+const deckCounterEl = document.getElementById("deckCounter");
+const deckFooterTitleEl = document.getElementById("deckFooterTitle");
+const deckPptxLink = document.getElementById("deckPptxLink");
+const deckSrcLink = document.getElementById("deckSrcLink");
+const lightbox = document.getElementById("img-lightbox");
+const lightboxImg = document.getElementById("lightboxImg");
+const SLIDE_NAMES = ["1 · Title", "2 · Motivation", "3 · Method", "4 · Details", "5 · Experiments", "6 · Takeaways"];
+let activeDeckNode = null, activeSlideIdx = 0;
+
+function renderFigHtml(fig) {
+  if (!fig || !fig.path) return "";
+  const url = assetUrl(fig.path);
+  if (!url) return "";
+  return `<div class="deck-fig-box"><img src="${esc(url)}" alt="${esc(fig.caption || 'Paper figure')}" data-zoom-img="${esc(url)}" />${fig.caption ? `<div class="deck-fig-cap">${esc(fig.caption)}</div>` : ""}</div>`;
+}
+
+function renderListHtml(items) {
+  if (!items || !items.length) return "";
+  return `<ul class="deck-list">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+}
+
+function renderDeckSlide() {
+  if (!activeDeckNode || !activeDeckNode.deck) return;
+  const s = activeDeckNode.deck.slides;
+  const i = activeSlideIdx;
+  deckCounterEl.textContent = `${i + 1} / 6`;
+  document.getElementById("deckPrevBtn").disabled = i === 0;
+  document.getElementById("deckNextBtn").textContent = i === 5 ? "Done" : "Next ›";
+  deckStepsEl.querySelectorAll(".deck-step-btn").forEach((b, idx) => b.classList.toggle("active", idx === i));
+
+  let html = "";
+  if (i === 0) {
+    const d = s.title || {};
+    html = `
+      <div class="deck-hero-wrap">
+        <div class="deck-slide-kicker">${esc(d.venue || conferenceVenue(activeDeckNode) || "Research Brief")}</div>
+        <h2 class="deck-hero-title">${esc(d.title || activeDeckNode.title)}</h2>
+        <p class="deck-hero-sub">${esc(d.subtitle || activeDeckNode.summary || "")}</p>
+        ${d.authors ? `<div class="deck-hero-authors">${esc(d.authors)}</div>` : ""}
+        <div class="deck-callout">
+          <div class="deck-callout-label">Guiding Question</div>
+          <div class="deck-callout-text">${esc(d.guiding_question || "")}</div>
+        </div>
+      </div>`;
+  } else if (i === 1) {
+    const d = s.motivation || {};
+    const figHtml = renderFigHtml(d.figure);
+    const bodyCol = `
+      <div>
+        <div class="deck-card"><h4>Why This Problem Matters</h4>${renderListHtml(d.why_important)}</div>
+        <div class="deck-card"><h4 class="red">Where Prior Work Breaks</h4>${renderListHtml(d.prior_limitations)}</div>
+        <div class="deck-card"><h4 class="green">What's Different Here</h4>${renderListHtml(d.key_difference)}</div>
+      </div>`;
+    html = `<div class="deck-slide-kicker">Slide 2 · Motivation</div><h2 class="deck-slide-h">Why It Matters & Core Shift</h2>`
+      + (figHtml ? `<div class="deck-grid-2">${bodyCol}${figHtml}</div>` : bodyCol);
+  } else if (i === 2) {
+    const d = s.method_overview || {};
+    const figHtml = renderFigHtml(d.figure);
+    const bodyCol = `
+      <div class="deck-card">
+        <h4>Architecture & I/O</h4>
+        <p style="margin:0 0 8px;font-size:14.5px;font-weight:600;color:var(--text)">${esc(d.one_liner || "")}</p>
+        <div class="deck-io">
+          <div><strong>Input:</strong> ${esc(d.inputs || "")}</div>
+          <div><strong>Output:</strong> ${esc(d.outputs || "")}</div>
+        </div>
+        ${renderListHtml(d.modules)}
+        ${d.core_equation ? `<div class="deck-eq">${esc(d.core_equation)}</div>` : ""}
+      </div>`;
+    html = `<div class="deck-slide-kicker">Slide 3 · Method Overview</div><h2 class="deck-slide-h">End-to-End Architecture</h2>`
+      + (figHtml ? `<div class="deck-grid-2 wide-fig">${bodyCol}${figHtml}</div>` : bodyCol);
+  } else if (i === 3) {
+    const d = s.method_details || {};
+    const figHtml = renderFigHtml(d.figure);
+    const bodyCol = `
+      <div>
+        <div class="deck-card"><h4>Core Mechanism</h4>${renderListHtml(d.key_mechanism)}</div>
+        <div class="deck-card"><h4 class="purple">Pre / Mid / Post-Training Stages</h4>${renderListHtml(d.training_stages)}</div>
+        ${d.losses && d.losses.length ? `<div class="deck-card"><h4 class="orange">Losses & Supervision</h4>${renderListHtml(d.losses)}</div>` : ""}
+      </div>`;
+    html = `<div class="deck-slide-kicker">Slide 4 · Method Details & Training</div><h2 class="deck-slide-h">How It Works Under the Hood</h2>`
+      + (figHtml ? `<div class="deck-grid-2">${bodyCol}${figHtml}</div>` : bodyCol);
+  } else if (i === 4) {
+    const d = s.experiments || {};
+    const figHtml = renderFigHtml(d.figure);
+    const bmPills = (d.benchmarks || []).map(b => `<span class="tag">${esc(b)}</span>`).join(" ");
+    let tableHtml = "";
+    if (d.table && d.table.headers && d.table.rows) {
+      const ths = d.table.headers.map(h => `<th>${esc(h)}</th>`).join("");
+      const trs = d.table.rows.map((r, rIdx) => {
+        const isOurs = rIdx === d.table.rows.length - 1 || /ours|proposed/i.test(String(r[0] || ""));
+        return `<tr class="${isOurs ? "ours" : ""}">${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`;
+      }).join("");
+      tableHtml = `
+        <div class="deck-table-wrap">
+          <table class="deck-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>
+        </div>
+        ${d.table.caption ? `<div style="font-size:11.5px;color:var(--text-tertiary);margin-top:5px">${esc(d.table.caption)}</div>` : ""}`;
+    }
+    const bodyCol = `
+      <div>
+        <div class="deck-card">
+          <h4>Experimental Insights</h4>
+          ${bmPills ? `<div style="margin-bottom:8px">${bmPills}</div>` : ""}
+          ${renderListHtml(d.key_insights)}
+        </div>
+        ${tableHtml}
+      </div>`;
+    html = `<div class="deck-slide-kicker">Slide 5 · Experiments & Ablations</div><h2 class="deck-slide-h">Quantitative & Qualitative Proof</h2>`
+      + (figHtml ? `<div class="deck-grid-2">${bodyCol}${figHtml}</div>` : bodyCol);
+  } else {
+    const d = s.takeaways || {};
+    html = `
+      <div class="deck-slide-kicker">Slide 6 · Synthesis</div>
+      <h2 class="deck-slide-h">Strengths, Limitations & Discussion</h2>
+      <div class="deck-grid-2" style="margin-bottom:16px">
+        <div class="deck-card"><h4 class="green">Key Takeaways & Strengths</h4>${renderListHtml(d.strengths)}</div>
+        <div class="deck-card"><h4 class="red">Limitations & Open Risks</h4>${renderListHtml(d.limitations)}</div>
+      </div>
+      ${d.engineering_verdict ? `<div class="deck-card" style="margin-bottom:14px"><h4>Production & Engineering Verdict</h4><p style="margin:0;font-size:14px;color:var(--text);line-height:1.5">${esc(d.engineering_verdict)}</p></div>` : ""}
+      <div class="deck-callout">
+        <div class="deck-callout-label">Discussion Question</div>
+        <div class="deck-callout-text" style="font-size:16px">${esc(d.discussion_question || "")}</div>
+      </div>`;
+  }
+
+  deckStageEl.innerHTML = html;
+  deckStageEl.scrollTop = 0;
+  deckStageEl.querySelectorAll("[data-zoom-img]").forEach(img => {
+    img.addEventListener("click", () => {
+      lightboxImg.src = img.getAttribute("data-zoom-img");
+      lightbox.classList.add("open");
+    });
+  });
+}
+
+function openDeck(n) {
+  activeDeckNode = n;
+  activeSlideIdx = 0;
+  deckStepsEl.innerHTML = SLIDE_NAMES.map((lbl, idx) =>
+    `<button type="button" class="deck-step-btn" data-slide-idx="${idx}">${lbl}</button>`
+  ).join("");
+  deckStepsEl.querySelectorAll(".deck-step-btn").forEach(b => {
+    b.addEventListener("click", () => { activeSlideIdx = Number(b.dataset.slideIdx); renderDeckSlide(); });
+  });
+  const slug = n.id.split("/")[1];
+  deckPptxLink.href = pptxUrl(slug);
+  deckPptxLink.style.display = "inline-flex";
+  const src = sourceUrl(n);
+  if (src) { deckSrcLink.href = src; deckSrcLink.style.display = "inline-flex"; }
+  else { deckSrcLink.style.display = "none"; }
+  deckFooterTitleEl.textContent = (conferenceVenue(n) ? conferenceVenue(n) + " · " : "") + n.title;
+  renderDeckSlide();
+  deckModal.classList.add("open");
+}
+
+function closeDeck() {
+  deckModal.classList.remove("open");
+  lightbox.classList.remove("open");
+  activeDeckNode = null;
+}
+
+document.getElementById("deckCloseBtn").addEventListener("click", closeDeck);
+deckModal.addEventListener("click", e => { if (e.target === deckModal) closeDeck(); });
+lightbox.addEventListener("click", () => lightbox.classList.remove("open"));
+document.getElementById("deckPrevBtn").addEventListener("click", () => {
+  if (activeSlideIdx > 0) { activeSlideIdx--; renderDeckSlide(); }
+});
+document.getElementById("deckNextBtn").addEventListener("click", () => {
+  if (activeSlideIdx < 5) { activeSlideIdx++; renderDeckSlide(); } else { closeDeck(); }
+});
+
 // Keyboard shortcuts
 window.addEventListener("keydown", e => {
+  if (deckModal.classList.contains("open")) {
+    if (e.key === "Escape") {
+      if (lightbox.classList.contains("open")) lightbox.classList.remove("open");
+      else closeDeck();
+    } else if (e.key === "ArrowRight" || e.key === " ") {
+      e.preventDefault();
+      if (activeSlideIdx < 5) { activeSlideIdx++; renderDeckSlide(); }
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (activeSlideIdx > 0) { activeSlideIdx--; renderDeckSlide(); }
+    } else if (/^[1-6]$/.test(e.key)) {
+      activeSlideIdx = Number(e.key) - 1;
+      renderDeckSlide();
+    }
+    return;
+  }
   const inInput = document.activeElement === searchInput;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();

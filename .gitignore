@@ -1,7 +1,9 @@
-# Compiled binary / site artifacts (rebuilt cleanly by `python3 scripts/kg.py build`)
+# Compiled binary / site artifacts (rebuilt cleanly by `python3 scripts/kg.py build` / `export_pptx.py`)
 built/graph.db
 built/graph.html
 built/graph.json
+built/pptx/
+built/extract_*.json
 _site/
 
 # Python caches & OS files

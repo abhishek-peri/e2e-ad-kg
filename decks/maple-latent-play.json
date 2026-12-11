@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/maple-latent-play",
+  "generated_from": "https://arxiv.org/html/2605.14201",
+  "slides": {
+    "title": {
+      "title": "MAPLE: Latent Multi-Agent Play for End-to-End Autonomous Driving",
+      "subtitle": "Simulator-free closed-loop multi-agent training via reactive rollouts in VLA latent space",
+      "guiding_question": "How can we post-train Vision-Language-Action (VLA) driving policies in reactive, closed-loop multi-agent scenarios without slow or visually imperfect external simulators?",
+      "authors": "Rajeev Yasarla, Deepti Hegde, Hsin-Pai Cheng, Shizhong Han, Yunxiao Shi, Meysam Sadeghigooghari, Hanno Ackermann, Litian Liu, Pranav Desai, Fatih Porikli, Mohammad Ghavamzadeh, Hong Cai (Qualcomm AI Research)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-05-13",
+      "visual_tags": ["Post-Training", "VLA", "Latent Multi-Agent Play", "GRPO / RL"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLA planners (ORION, SimLingo, EMMA) bring strong semantic reasoning to E2E driving, but remain brittle in closed-loop interaction when trained via open-loop imitation.",
+        "Closed-loop multi-agent self-play is the natural cure for compounding errors and rare negotiations, yet pixel-level simulation is too slow to scale."
+      ],
+      "prior_limitations": [
+        "Pixel-rendering simulators (CARLA, 3DGS, video world models) are computationally expensive and suffer visual or physical domain gaps during online RL rollouts.",
+        "Prior latent rollout methods (e.g., GeRo) roll out only the ego vehicle while replaying surrounding traffic non-reactively from logs.",
+        "Single-planner RL/GRPO fine-tuning collapses onto narrow conservative behaviors and fails to generate diverse long-tail interactive traffic."
+      ],
+      "key_difference": [
+        "Simulates both the ego vehicle AND up to N_R=8 nearby reactive traffic agents directly inside the VLA's compact latent token space — zero external simulator or pixel rendering required.",
+        "Assigns diverse multi-planner policies to reactive agents and optimizes them via diversity-aware GRPO RL with global, agent-specific, and behavioral-diversity rewards."
+      ],
+      "figure": {
+        "path": "assets/decks/maple-latent-play/fig_1.png",
+        "caption": "Fig. 1 — MAPLE Pretraining: learns compact structured latent tokens (<DYN>, <TYPE>, <MS>, <TS>) via auxiliary 3D perception and next-state prediction."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Roll out ego and reactive nearby agents autoregressively over T=8 steps inside a Qwen2.5-1.5B VLA latent token space, then post-train with multi-planner diversity-aware RL.",
+      "inputs": "4 historical multi-view camera frames, map features, navigation command / high-level scenario description.",
+      "outputs": "Multi-step ego trajectory waypoints decoded by a VAE action head (selected via learned RL reward likelihood across candidate planners at inference).",
+      "modules": [
+        "VLA Scene Tokenizer (Qwen2.5-1.5B): Encodes multi-view images and map context into ego token z^e, reactive agent tokens Z^react (N_R=8), and background tokens Z^bg.",
+        "Structured Future-State Tokens: Represents each participant as S_t = (<DYN>, <TYPE>, <MS>, <TS>) capturing dynamics, class, map segment, and traffic light status.",
+        "Autoregressive Latent Multi-Agent Rollout: Steps z^e and Z^react forward T=8 steps (multi-stride 0.5–10 Hz up to 12s) while regressing non-interactive Z^bg directly.",
+        "Multi-Planner Pool + VAE Heads: Assigns distinct planners {P_k} to reactive agents and ego; VAE decodes latent tokens to trajectories fed back into the next rollout step."
+      ],
+      "core_equation": "L_state = lambda_dyn ||DYN_hat - DYN||_1 + lambda_ms CE(MS_hat, MS) + lambda_ts CE(TS_hat, TS)",
+      "figure": {
+        "path": "assets/decks/maple-latent-play/fig_2.png",
+        "caption": "Fig. 2 — MAPLE SFT Stage: autoregressively rolls out ego and reactive agent tokens in latent space, supervising decoded multi-step trajectories against ground truth."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Reactive vs. Background Split: Focuses expensive autoregressive closed-loop interaction strictly on nearby reactive agents (up to 8) while regressing distant background agents.",
+        "Multi-Stride Rollout Coverage: Samples T=8 rollouts at 0.5, 1, 1.5, 2, 5, and 10 Hz so the latent world model learns both fine control and 12-second strategic horizons.",
+        "Diversity-Aware Multi-Agent Play: Assigning heterogeneous planners to reactive agents and penalizing behavioral overlap prevents RL mode collapse and exposes ego to varied cut-ins/yields."
+      ],
+      "training_stages": [
+        "Stage 1 — Pre-training: Train VLA backbone on 3D detection, map segmentation, motion prediction, traffic lights, and single-step future state prediction (DS 68.1 -> 70.4).",
+        "Stage 2 — Rollout SFT (Mid-training): Autoregressive T=8 latent multi-agent rollouts supervised by logged ego + reactive + background ground-truth trajectories (DS 70.4 -> 79.6).",
+        "Stage 3 — Multi-Agent Play RL (Post-training): Optimize ego and reactive planners over T=8 latent rollouts with GRPO using global G_t, per-agent r_t^i, and diversity D_t rewards (DS 79.6 -> 85.2; 88.3 with geometric path + PID)."
+      ],
+      "losses": [
+        "Pretraining: L_det + L_map + L_motion + L_state (L1 dynamics + CE map segment & traffic status).",
+        "RL Post-training (GRPO): Combines global scene safety/progress G_t (+1.5 DS), agent-specific interaction rewards r_t^i (+2.3 DS), and diversity reward D_t (+1.8 DS)."
+      ],
+      "figure": {
+        "path": "assets/decks/maple-latent-play/fig_3.png",
+        "caption": "Fig. 3 — MAPLE RL Fine-Tuning: optimizes multi-step T-horizon latent multi-agent rollouts with global, agent-specific, and diversity rewards — no external simulator."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 routes, 5 abilities)", "Fail2Drive Generalization (17 OOD shifts)", "Waymo Sim Agents Realism Metrics"],
+      "key_insights": [
+        "Sets SOTA on Bench2Drive: 85.2 DS / 67.5% SR (standard NC) and 88.3 DS / 70.5% SR / 73.2% Multi-Ability Mean (MAPLE†) — beating SimLingo, HiP-AD, ORION, and GeRo.",
+        "Strongest OOD closed-loop generalization on Fail2Drive: 79.5 DS / 65.8% SR (vs 71.7 / 55.0 SimLingo and 67.1 / 56.7 HiP-AD) despite training on less data (950 Bench2Drive clips).",
+        "Scaling reactive agents from 0 -> 8 monotonically lifts Bench2Drive DS (82.6 -> 85.2) and SR (62.7% -> 67.5%), and interactive rollout realism reaches 0.703 (vs 0.620 GeRo)."
+      ],
+      "table": {
+        "caption": "Bench2Drive Closed-Loop & Fail2Drive OOD Generalization (Tables 1 & 2)",
+        "headers": ["Method", "B2D DS ↑", "B2D SR (%) ↑", "Multi-Ability ↑", "Fail2Drive Gen DS ↑", "Fail2Drive Gen SR ↑"],
+        "rows": [
+          ["UniAD-Base", "45.8", "16.4", "14.5", "—", "—"],
+          ["ORION (VLA)", "77.7", "54.6", "54.7", "51.2", "46.0"],
+          ["GeRo (Ego Latent Rollout)", "81.9", "60.1", "66.5", "—", "—"],
+          ["SimLingo† (650K data)", "85.1", "67.3", "67.0", "71.7", "55.0"],
+          ["HiP-AD†", "86.8", "69.1", "65.9", "67.1", "56.7"],
+          ["MAPLE (NC, Ours)", "85.2", "67.5", "70.6", "76.1", "63.7"],
+          ["MAPLE† (Geo+PID, Ours)", "88.3", "70.5", "73.2", "79.5", "65.8"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/maple-latent-play/fig_4.png",
+        "caption": "Fig. 4 — Closed-loop Bench2Drive rollouts: MAPLE handles adverse weather, pedestrians, yielding, and multi-agent overtaking smoothly without external sim training."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Eliminates the external simulator bottleneck: closed-loop multi-agent RL runs entirely inside compact VLA latent tokens with high interactive realism (0.703).",
+        "Clean progressive ablation across every stage: Baseline (68.1) -> State Pretrain (70.4) -> Latent Rollout SFT (79.6) -> Multi-Agent Diversity RL (85.2).",
+        "Strong data efficiency and OOD robustness: beats SimLingo on Fail2Drive by +7.8 DS / +10.8 SR while training on Bench2Drive's standard 950 clips."
+      ],
+      "limitations": [
+        "Latent rollouts trade physical precision for scalability — high-precision vehicle dynamics or subtle geometric clearances can drift in latent space.",
+        "Inference latency is ~488 ms (2.05 Hz with 8 planners, 12.99 TFLOPs), still too slow for high-frequency on-vehicle control without distillation.",
+        "Primarily validated in CARLA-based benchmarks (Bench2Drive / Fail2Drive), and SR still drops from 82.1% (ID) to 63.7% (OOD); over-cautious lane departure failure cases remain."
+      ],
+      "engineering_verdict": "Most scalable post-training paradigm for VLA planners — latent multi-agent play + diversity rewards directly fixes interactive brittleness without building a 3D rendering farm.",
+      "discussion_question": "Where is the crossover point between simulator-free latent multi-agent RL (MAPLE) and photorealistic 3DGS RL (RAD) for real-world safety validation?"
+    }
+  }
+}

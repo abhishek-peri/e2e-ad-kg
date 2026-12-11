@@ -40,7 +40,19 @@ python3 scripts/kg.py build
 2. Reuse canonical IDs listed in `built/INDEX.md` for `technique/*`, `practice/*`, `benchmark/*`, `failure_mode/*`, and `org/*`.
 3. Write the Markdown node in `nodes/<dir>/<slug>.md` conforming strictly to `schema/ontology.json`, with typed YAML frontmatter `edges:` and Obsidian `[[wikilinks]]`.
    - **Conference Tag Rule**: If a paper is accepted to a conference (e.g., `NeurIPS 2026`, `CoRL 2026`, `CVPR 2025`), always set `venue:` to the conference and include the conference tag (e.g., `neurips-2026`, `corl-2026`) instead of an `arxiv`/`preprint` tag.
-4. Validate & rebuild (mandatory before commit):
+4. **6-Slide Visual Brief (Reading-Group Deck)**:
+   - Every paper/blog can have a 6-slide structured deck in `decks/<slug>.json` (validated against `schema/deck_schema.json`) + local resized paper figures in `assets/decks/<slug>/fig_*.png`.
+   - Generate via Gemini (extracts real arXiv HTML5 text, tables & figures):
+     ```bash
+     python3 scripts/build_deck.py paper/<slug>
+     # Or batch-fill missing decks:
+     python3 scripts/build_deck.py --missing --max-decks 5
+     ```
+   - Export editable 16:9 PowerPoint `.pptx` files to `built/pptx/`:
+     ```bash
+     python3 scripts/export_pptx.py --all
+     ```
+5. Validate & rebuild (mandatory before commit):
    ```bash
    python3 scripts/kg.py validate --strict && python3 scripts/kg.py build
    ```

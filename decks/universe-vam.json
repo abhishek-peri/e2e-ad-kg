@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/universe-vam",
+  "generated_from": "https://arxiv.org/html/2607.05133",
+  "slides": {
+    "title": {
+      "title": "UNIVERSE: Unified Video Action Models with Flexible Mask-Modulated Modality Generation",
+      "subtitle": "Coupling video-action training via shared DiT parameters while decoupling deployment via a visibility mask",
+      "guiding_question": "How can an E2E planner capture dense future-video world-model supervision during training without paying the latency cost of generating videos at deployment?",
+      "authors": "Mengmeng Liu, Diankun Zhang, Jiuming Liu, Jianfeng Cui, Hongwei Xie, Guang Chen, Hangjun Ye, Francesco Nex, Hao Cheng, Michael Ying Yang (U. Twente, Xiaomi EV, Cambridge, U. Bath)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-07-06",
+      "visual_tags": ["Pre/Mid-Training", "World Action Model", "Shared DiT", "4.3x Speedup"]
+    },
+    "motivation": {
+      "why_important": [
+        "Predicting future video gives E2E planners dense pixel-level supervision of 3D traffic dynamics, dramatically improving zero-shot cross-domain transfer.",
+        "Deploying video diffusion on-car is far too slow (1.6+ seconds/step), creating a sharp tension between training-time world modeling and real-time control."
+      ],
+      "prior_limitations": [
+        "Coupled video-action models (e.g., DriveVA, imagine-then-plan) allow future video and action tokens to attend to each other, so dropping video at inference breaks learned dependencies.",
+        "Decoupled dual-backbone designs (e.g., Fast-WAM, Two-DiT) separate video and action parameters, weakening representation sharing and ballooning training memory (88.3 GB vs 52.1 GB).",
+        "Standard E2E planners trained without video dynamics overfit to the source benchmark and fail zero-shot when transferred to unseen datasets or simulators."
+      ],
+      "key_difference": [
+        "Coupling-by-parameters, decoupling-by-visibility: a single shared Wan2.2-TI2V-5B DiT denoises both modalities while a binary Modality-Decoupling Visibility Mask blocks mutual attention between future video and action tokens.",
+        "Dropping future video tokens at test time preserves the exact training-time attention pattern of the trajectory branch, unlocking 4.3x faster trajectory-only inference from one checkpoint."
+      ],
+      "figure": {
+        "path": "assets/decks/universe-vam/fig_1.png",
+        "caption": "Fig. 1 — Visibility Mask design: future video (f_i) and action (a_i) tokens both attend to clean history C_s, but mutual future cross-modality attention is strictly blocked."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Co-train future video latents and ego trajectory tokens inside a single 5B Diffusion Transformer using a Modality-Decoupling Visibility Mask so inference runs trajectory-only, video-only, or joint.",
+      "inputs": "4 historical front-camera frames (832x480, 2 Hz) encoded via 3D-causal VAE, current ego velocity (v_x, v_y) via MLP, and optional text instruction via frozen text encoder.",
+      "outputs": "Flexible inference modes: 8 future ego waypoints (x, y, yaw over 4s) alone, 8 future video frames alone, or joint video + trajectory rollout.",
+      "modules": [
+        "Context Encoders (Wan2.2-TI2V-5B): 3D-causal VAE encodes visual history H_his, MLP embeds ego velocity E_s (C_s = H_his U E_s), and frozen text encoder injects T_s via cross-attention.",
+        "Shared DiT Backbone (5B): All self-attention and FFN blocks are shared across video and trajectory tokens; only lightweight input projections and prediction heads are modality-specific.",
+        "Modality-Decoupling Visibility Mask M: Allows V->C_s, A->C_s, and intra-modality self-attention (C_s, V, A), while blocking C_s->future and V<->A in both directions.",
+        "Flexible Inference Controller: Instantiates only requested token groups at test time (trajectory-only skips all video tokens with zero dependency mismatch)."
+      ],
+      "core_equation": "L = E[||v_hat^act - (Y_0^act - eps^act)||^2] + lambda_vid * E[||v_hat^vid - (Y_0^vid - eps^vid)||^2]",
+      "figure": {
+        "path": "assets/decks/universe-vam/fig_2.png",
+        "caption": "Fig. 2 — Overall UNIVERSE pipeline: shared DiT blocks jointly denoise future video latents and trajectory tokens under the visibility mask M."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Shared-Parameter Inductive Transfer: Because video and trajectory losses backpropagate through identical DiT attention/FFN weights, dense visual physics directly regularizes action denoising.",
+        "Zero Train-Test Attention Shift: Blocking A->V during training ensures trajectory tokens never rely on future video tokens that disappear in fast trajectory-only deployment.",
+        "2-Step Flow-Matching Inference: Flow matching with rectified linear interpolation Y_p = (1-p)eps + p Y_0 converges cleanly in just 2 sampling steps (91.0 PDMS vs 13.7 at 1 step)."
+      ],
+      "training_stages": [
+        "Pre-training Initialization: Initializes the 5B DiT, 3D-causal VAE, and text encoder from pretrained Wan2.2-TI2V-5B video generation weights (+27.5 PDMS over training from scratch: 91.0 vs 63.5).",
+        "Mid-training (Joint Video-Action Co-Training): Co-trains on NAVSIM with 8 future video frames and 8 trajectory waypoints (4s @ 2 Hz) using flow matching and default lambda_vid = 1.0.",
+        "Deployment (Zero-Shot Flexible Rollout): Drops video tokens for 376 ms trajectory-only control (vs 1623 ms coupled), or enables joint rollout on demand for visual interpretability."
+      ],
+      "losses": [
+        "Rectified Flow Matching velocity prediction for both modalities: target velocity Y_dot_p^m = Y_0^m - eps^m with p ~ U(0, 1).",
+        "Balanced multi-task loss: L = L_act + lambda_vid * L_vid (ablation confirms lambda_vid = 1.0 beats 0.5 and 2.0 across in-domain and zero-shot benchmarks)."
+      ],
+      "figure": {
+        "path": "assets/decks/universe-vam/fig_4.png",
+        "caption": "Fig. 4 — Zero-shot Bench2Drive comparison: shared-DiT UNIVERSE plans a clean bypass around a blocked lane whereas Two-DiT stalls behind the stationary vehicle."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 (In-Domain)", "nuScenes Val (Zero-Shot, Camera-Only)", "Bench2Drive CARLA (Zero-Shot Open-Loop)"],
+      "key_insights": [
+        "Reaches 91.0 PDMS on NAVSIM (camera-only, no LiDAR), outperforming Two-DiT (89.6), Fast-WAM (89.8), DiffusionDrive (88.1), and no-video-cotrain (88.2).",
+        "Zero-shot transfer from NAVSIM without fine-tuning cuts nuScenes collision rate to 0.03% (vs 0.35% w/o video co-train, 0.21% Two-DiT, 0.77% DriveVLA-W0).",
+        "Trajectory-only inference runs in 376 ms (4.3x faster than coupled 1623 ms) using 23.3 GB VRAM, while joint mode achieves SOTA nuScenes video quality (FID 6.7, FVD 81.7)."
+      ],
+      "table": {
+        "caption": "Controlled Comparison & Cross-Domain Zero-Shot Transfer (Tables 1, 2, 5, 6)",
+        "headers": ["Model Variant", "NAVSIM PDMS ↑", "nuScenes L2 / Col ↓", "Bench2Drive Col ↓", "Latency ↓", "Train Mem ↓"],
+        "rows": [
+          ["DiffusionDrive (C+L)", "88.1", "—", "—", "—", "—"],
+          ["Fast-WAM (Separate)", "89.8", "0.89m / 0.23%", "1.85%", "—", "—"],
+          ["DriveVA (Coupled)", "90.9", "0.84m / 0.06%", "1.79%", "—", "—"],
+          ["UNIVERSE w/o Video", "88.2", "1.02m / 0.35%", "1.57%", "—", "—"],
+          ["UNIVERSE Two-DiT", "89.6", "0.92m / 0.21%", "1.82%", "551 ms", "88.3 GB"],
+          ["UNIVERSE w/o Mask", "90.9", "0.84m / 0.06%", "2.00%", "1623 ms", "54.4 GB"],
+          ["UNIVERSE (Full, Ours)", "91.0", "0.83m / 0.03%", "1.19%", "376 ms (4.3x)", "52.1 GB"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/universe-vam/fig_3.png",
+        "caption": "Fig. 3 — Joint rollout on NAVSIM v1: generated future video frames and predicted BEV trajectory stay tightly aligned (DPVO consistency error 0.13 vs 0.08 GT)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Remarkably simple, general architectural trick: a single binary visibility mask reconciles world-model supervision with fast action-only deployment.",
+        "Rigorous controlled ablations isolate every claim: pretrained video weights (+27.5 PDMS), dense video co-training (+2.8 PDMS), shared DiT (+1.4 PDMS), and visibility mask (4.3x speedup).",
+        "Single front-camera checkpoint transfers zero-shot to both real-world nuScenes and simulated Bench2Drive with 10x lower collision rate than video-free baselines."
+      ],
+      "limitations": [
+        "376 ms latency and 23.3 GB peak VRAM (5B backbone) are still ~4–10x heavier than real-time on-car budgets (10–20 Hz on automotive Orin/Thor chips).",
+        "Zero-shot nuScenes and Bench2Drive evaluations are open-loop (L2 / collision), not closed-loop reactive driving scores.",
+        "Only consumes front camera (CAM_FRONT), leaving 360-degree multi-view merging and side/rear blind-spot maneuvers unexplored."
+      ],
+      "engineering_verdict": "Blueprint architecture for training World Action Models: always co-train video + action in a shared backbone with modality-decoupled attention masks so video is free to drop at inference.",
+      "discussion_question": "Can we distill a 5B mask-modulated UNIVERSE teacher into a sub-50ms edge planner while keeping its zero-shot cross-domain generalization?"
+    }
+  }
+}

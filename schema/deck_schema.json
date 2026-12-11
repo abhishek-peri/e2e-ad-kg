@@ -1,0 +1,49 @@
+{
+  "version": "1.0",
+  "description": "Strict 6-slide visual brief schema for papers and engineering blogs in e2e-ad-kg.",
+  "required_top_fields": ["node_id", "generated_from", "slides"],
+  "slides": [
+    {
+      "key": "title",
+      "slide_number": 1,
+      "label": "Title & Guiding Question",
+      "required_fields": ["title", "subtitle", "guiding_question"],
+      "optional_fields": ["authors", "venue", "date", "visual_tags"]
+    },
+    {
+      "key": "motivation",
+      "slide_number": 2,
+      "label": "Motivation",
+      "required_fields": ["why_important", "prior_limitations", "key_difference"],
+      "optional_fields": ["figure"]
+    },
+    {
+      "key": "method_overview",
+      "slide_number": 3,
+      "label": "Method Overview",
+      "required_fields": ["one_liner", "inputs", "outputs", "modules"],
+      "optional_fields": ["core_equation", "figure"]
+    },
+    {
+      "key": "method_details",
+      "slide_number": 4,
+      "label": "Method Details & Training",
+      "required_fields": ["key_mechanism", "training_stages"],
+      "optional_fields": ["losses", "figure"]
+    },
+    {
+      "key": "experiments",
+      "slide_number": 5,
+      "label": "Experiments & Insights",
+      "required_fields": ["benchmarks", "key_insights"],
+      "optional_fields": ["table", "figure"]
+    },
+    {
+      "key": "takeaways",
+      "slide_number": 6,
+      "label": "Strengths, Limitations & Discussion",
+      "required_fields": ["strengths", "limitations", "discussion_question"],
+      "optional_fields": ["engineering_verdict"]
+    }
+  ]
+}

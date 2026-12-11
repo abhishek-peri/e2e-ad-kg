@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/diffusiondrive",
+  "generated_from": "https://arxiv.org/html/2411.15139",
+  "slides": {
+    "title": {
+      "title": "DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving",
+      "subtitle": "Real-time 2-step anchor-conditioned truncated diffusion with a cascade scene-interaction decoder",
+      "guiding_question": "How can we get the multi-modal generative expressivity of diffusion policies for E2E driving without suffering mode collapse or 20-step inference latency?",
+      "authors": "Bencheng Liao, Shaoyu Chen, Haoran Yin, Bo Jiang, Cheng Wang, Sixu Yan, Xinbang Zhang, Xiangyu Li, Ying Zhang, Qian Zhang, Xinggang Wang (HUST, Horizon Robotics)",
+      "venue": "CVPR 2025",
+      "date": "2024-11-22",
+      "visual_tags": ["Mid-Training", "Truncated Diffusion", "Real-Time 45 FPS", "NAVSIM"]
+    },
+    "motivation": {
+      "why_important": [
+        "Driving is inherently multi-modal (e.g., yield vs. overtake vs. lane-change), yet deterministic regression planners average modes into unsafe trajectories.",
+        "Generative diffusion policies capture multi-modal action distributions in robotics, but direct transfer to open-world traffic breaks real-time budgets."
+      ],
+      "prior_limitations": [
+        "Single-mode regression planners (UniAD, VAD, TransFuser) suffer mode averaging and lack trajectory diversity (0% mode diversity score).",
+        "Fixed vocabulary scoring methods (VADv2, Hydra-MDP) require 8,192 static anchors and still fail to refine continuous geometry outside the discrete bank.",
+        "Vanilla diffusion policies (TransFuser_DP) need 20 denoising steps (130 ms planning overhead, 650x slower than MLP) and still collapse to 11% diversity."
+      ],
+      "key_difference": [
+        "Truncates the forward diffusion schedule to 50/1000 noise around just 20 K-means trajectory anchors instead of denoising from pure Gaussian noise.",
+        "Replaces the heavy 1D UNet with a lightweight cascade transformer diffusion decoder using deformable BEV spatial cross-attention, running in 2 steps at 45 FPS."
+      ],
+      "figure": {
+        "path": "assets/decks/diffusiondrive/fig_1.png",
+        "caption": "Fig. 1 — Paradigm comparison: single-mode regression vs. 8192-anchor vocabulary vs. slow 20-step vanilla diffusion vs. 2-step truncated DiffusionDrive."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Denoise noisy trajectory samples initialized around 20 K-means driving anchors in 2 DDIM steps using a 2-stage cascade transformer decoder conditioned on BEV and agent/map queries.",
+      "inputs": "Multi-view forward camera images (1024x256) + rasterized BEV LiDAR (NAVSIM) or multi-view cameras only (nuScenes), plus 20 noisy anchored trajectory priors.",
+      "outputs": "Multi-modal set of continuous 8-waypoint (4s) ego trajectories with confidence scores; highest-confidence trajectory selected at inference.",
+      "modules": [
+        "Perception Encoder (Pluggable): Reuses standard TransFuser ResNet-34 BEV + agent queries (NAVSIM) or SparseDrive ResNet-50 features (nuScenes).",
+        "Anchored Gaussian Prior: K=20 K-means clustered driving modes diffused with a truncated 50/1000 schedule so every sample starts near a plausible driving manifold.",
+        "Cascade Diffusion Decoder (2 stages): Deformable BEV/PV spatial cross-attention -> Agent/Map query cross-attention -> FFN -> Timestep Modulation -> MLP (score + offset).",
+        "2-Step DDIM Sampler: Reuses shared cascade decoder weights across just 2 denoising steps (7.6 ms total planning time, 60M total params)."
+      ],
+      "core_equation": "q(tau^i | a_k) = N(sqrt(alpha_bar^i) a_k, (1 - alpha_bar^i) I),  i <= T_trunc (50/1000)",
+      "figure": {
+        "path": "assets/decks/diffusiondrive/fig_5.png",
+        "caption": "Fig. 4 — Overall DiffusionDrive architecture: pluggable perception backbone feeds BEV + agent/map queries into a 2-stage cascade diffusion decoder."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Anchored Truncation: Rather than learning the full noise-to-data map from N(0, I), the network only learns local continuous refinement from anchored Gaussians.",
+        "Variable Inference Sampling: Because denoising starts from anchored Gaussians, inference can sample arbitrary N_infer trajectories (10, 20, or 40) from the same weights.",
+        "Hierarchical Scene Interaction: Deformable spatial cross-attention along each noisy waypoint's coordinates grounds trajectories directly in road geometry (ablating it drops PDMS drastically)."
+      ],
+      "training_stages": [
+        "Anchor Clustering: Run K-means on ground-truth training trajectories to build K=20 anchors (NAVSIM) or K=18 anchors (nuScenes).",
+        "End-to-End Training (NAVSIM): Train from scratch on navtrain for 100 epochs (AdamW, lr=6e-4, batch 512 on 8x RTX 4090) using aligned TransFuser ResNet-34 recipe.",
+        "Inference: Sample N_infer=20 noisy anchored trajectories, run 2-step DDIM denoising through the shared 2-stage cascade decoder (3.8 ms/step), pick top-1 scored plan."
+      ],
+      "losses": [
+        "Positive-anchor assignment: Closest anchor to ground-truth trajectory is labeled positive (y_k=1); all other anchors are negatives (y_k=0).",
+        "Joint objective: L1 trajectory reconstruction loss on positive noisy samples + Binary Cross-Entropy (BCE) classification loss for mode confidence + auxiliary perception losses."
+      ],
+      "figure": {
+        "path": "assets/decks/diffusiondrive/fig_4.png",
+        "caption": "Fig. 3 — Truncated diffusion adds a small 50/1000 noise band around prior anchors instead of collapsing all trajectories into a single Gaussian prior."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM navtest (ResNet-34)", "nuScenes Open-Loop (ResNet-50)", "Closed-Loop CARLA (Table 8)"],
+      "key_insights": [
+        "Reaches 88.1 PDMS on NAVSIM at 45 FPS (RTX 4090) — beating TransFuser (+4.1 PDMS), VADv2 (+7.2 PDMS with 400x fewer anchors), and Hydra-MDP-W-EP (+1.6 PDMS without post-processing).",
+        "Cuts planning latency by 17x vs vanilla diffusion (7.6 ms vs 130.0 ms) while jumping mode diversity D from 11% to 74%.",
+        "Transfers cleanly to camera-only nuScenes (0.57m avg L2, 0.08% collision, 1.8x faster than VAD) and lifts CARLA closed-loop DS from 47.30 to 64.27."
+      ],
+      "table": {
+        "caption": "NAVSIM navtest Benchmark & Roadmap Comparison (ResNet-34, Tables 1 & 2)",
+        "headers": ["Method", "Anchors", "Steps", "Plan Time", "Diversity D ↑", "PDMS ↑"],
+        "rows": [
+          ["TransFuser (MLP)", "0", "1", "0.2 ms", "0%", "84.0"],
+          ["VADv2 (Vocab)", "8192", "1", "—", "—", "80.9"],
+          ["Hydra-MDP-W-EP", "8192", "1", "—", "—", "86.5"],
+          ["TransFuser_DP (Vanilla Diff.)", "0", "20", "130.0 ms", "11%", "84.6"],
+          ["TransFuser_TD (Trunc. UNet)", "20", "2", "13.8 ms", "70%", "85.7"],
+          ["DiffusionDrive (Ours)", "20", "2", "7.6 ms", "74%", "88.1 (45 FPS)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/diffusiondrive/fig_2.png",
+        "caption": "Fig. 2 — NAVSIM navtest qualitative multi-mode output: top-1 matches GT straight motion while top-10 generates a plausible, collision-free lane change."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Solves the classic accuracy-diversity-latency trilemma: 20 discrete anchors give global mode coverage while 2-step diffusion provides continuous local refinement.",
+        "Clean, pluggable planning head: drops directly onto TransFuser (BEV+LiDAR) or SparseDrive (camera-only) with zero test-time post-processing.",
+        "Strong practical engineering baseline (60M params, 45 FPS on 4090) that sparked a wave of 2025–2026 diffusion/flow E2E planners."
+      ],
+      "limitations": [
+        "Still trained via pure imitation on open-loop/pseudo-closed-loop data — BridgeSim later shows its closed-loop DS drops to 43–45 without reactive post-training or TTA.",
+        "Top-1 trajectory selection relies on an imitation-trained confidence MLP rather than a closed-loop safety or value verifier.",
+        "Anchor distribution is fixed from training data K-means; extreme out-of-distribution maneuvers far from the 20 anchors receive limited noise coverage."
+      ],
+      "engineering_verdict": "Gold-standard real-time generative planning head for mid-training — pair it with closed-loop RL or a learned verifier in post-training for deployment safety.",
+      "discussion_question": "With 1-step truncated diffusion already hitting 87.9 PDMS (vs 88.1 for 2 steps), how much of the gain comes from iterative denoising versus anchored multi-hypothesis training?"
+    }
+  }
+}

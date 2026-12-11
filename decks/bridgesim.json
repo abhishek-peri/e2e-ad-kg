@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/bridgesim",
+  "generated_from": "https://arxiv.org/html/2604.10856",
+  "slides": {
+    "title": {
+      "title": "BridgeSim: Unveiling the OL-CL Gap in End-to-End Autonomous Driving",
+      "subtitle": "Decomposing open-loop to closed-loop failure into observational shift and objective mismatch, with a test-time adaptation remedy",
+      "guiding_question": "Why do E2E policies that score near human-level on open-loop benchmarks fail in closed-loop deployment — and how much can test-time adaptation recover?",
+      "authors": "Seth Z. Zhao, Luobin Wang, Hongwei Ruan, Yuxin Bao, Yilan Chen, Ziyang Leng, Abhijit Ravichandran, Honglin He, Zewei Zhou, Xu Han, Abhishek Peri, Zhiyu Huang, Pranav Desai, Henrik Christensen, Jiaqi Ma, Bolei Zhou (UCLA, UCSD, Qualcomm)",
+      "venue": "CoRL 2026",
+      "date": "2026-04-12",
+      "visual_tags": ["Post-Training", "OL-CL Gap", "Test-Time Adaptation", "Cross-Simulator"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop benchmarks (nuScenes, NAVSIM) are approaching saturation, yet top-scoring policies frequently collide or drift when deployed in closed-loop simulation.",
+        "Without isolating why open-loop (OL) policies break in closed-loop (CL) rollouts, scaling OL imitation data risks optimizing the wrong objective."
+      ],
+      "prior_limitations": [
+        "Existing benchmarks split into short-horizon non-reactive OL suites (NAVSIM) or single-simulator CL engines (CARLA/Bench2Drive) lacking cross-domain maps.",
+        "Generative 3DGS/video simulators (DriveArena, HUGSIM) suffer from multi-view or temporal-annotation inconsistencies that confound policy evaluation.",
+        "Full closed-loop RL retraining is expensive and does not explain which portion of the OL-CL gap is perceptual versus structural."
+      ],
+      "key_difference": [
+        "Dissects the OL-CL gap into Observational Domain Shift (recoverable via calibration) and Objective Mismatch (structural biased Q-value estimation).",
+        "Introduces BridgeSim (unified cross-simulator CL platform across CARLA, Waymo, nuScenes, nuPlan) plus a plug-and-play Test-Time Adaptation (TTA) framework."
+      ],
+      "figure": {
+        "path": "assets/decks/bridgesim/fig_1.png",
+        "caption": "Fig. 1 — OL train-test paradigms misalign with long-horizon closed-loop deployment; BridgeSim decomposes the gap into observational shift and objective mismatch."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Pair a flow-matching observational calibrator with a truncated Q-value trajectory scorer and adaptive replanning to adapt frozen OL-pretrained policies at test time.",
+      "inputs": "Multi-view target-domain camera observations, ego state, and N candidate horizon-H trajectories proposed by any OL-pretrained E2E policy.",
+      "outputs": "Temporally consistent, safety-verified closed-loop ego trajectory selected at each receding-horizon decision step.",
+      "modules": [
+        "BridgeSim Platform: Unified cross-simulator CL harness supporting nuPlan, WOMD, nuScenes, CARLA maps with log-replay, IDM, and adversarial traffic.",
+        "Observational Calibrator: Flow-matching adapter aligning target-domain visual embeddings to the source encoder's semantic distribution.",
+        "Truncated Q-Value Estimator: Evaluates candidate prefixes strictly inside the reliable planning horizon H to remove biased infinite-tail value estimates.",
+        "Adaptive Replan Controller: Retains the spatially transformed unexecuted remainder of the prior verified plan unless a new candidate strictly beats it."
+      ],
+      "core_equation": "Q_hat(s_t, a_t) = R_k(s_t, a_t) + gamma^k E[V(s_{t+k})] - gamma^H E[V(s_{t+H})]",
+      "figure": {
+        "path": "assets/decks/bridgesim/fig_4.png",
+        "caption": "Fig. 4 — Test-Time Policy Adaptation: (a) Truncated Q-value estimator filters unsafe open-loop plans; (b) Adaptive replan eliminates high-frequency chattering."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Factorizes E2E policy into encoder P_theta(z|o) and decoder pi_phi(a|z): isolating Dist_Z proves perceptual shift is largely recoverable via observation calibration.",
+        "OL policies implicitly learn a biased Q-value estimator over full static horizons, neglecting reactive dynamics and compounding execution error over prefix k.",
+        "Subtracting gamma^H E[V(s_{t+H})] cancels the intractable infinite-horizon tail, focusing scoring strictly on the high-confidence [t, t+H] window.",
+        "Adaptive Replan compares Q_hat of the ego-transformed prior remainder a_rem against each new candidate's (H-k)-step prefix to prevent plan oscillation."
+      ],
+      "training_stages": [
+        "Pre-trained Backbone (Frozen): Takes off-the-shelf OL-pretrained policies (DiffusionDrive, DiffusionDriveV2, RAP) trained on NAVSIM without retraining.",
+        "Stage 1 — Observational Calibration: Trains a lightweight flow-matching calibrator to align target-simulator observations back to the policy's source domain.",
+        "Stage 2 — Test-Time Policy Adaptation: At deployment, scores candidate proposals via Truncated Q-Value + Adaptive Replan, enabling positive test-time scaling with more proposals."
+      ],
+      "losses": [
+        "Observational gap diagnostic: Delta_obs = J(pi_source) - J(pi_target), minimized via flow-matching distribution alignment in latent space.",
+        "Adaptive replan selection rule: keep a_rem iff Q_hat(s_t, a_rem) >= max_a Q_hat(s_t, a[:H-k]), otherwise switch to argmax_a Q_hat(s_t, a)."
+      ],
+      "figure": {
+        "path": "assets/decks/bridgesim/fig_2.png",
+        "caption": "Fig. 2 — Empirical study on Observational Domain Shift: flow-matching calibration recovers source semantic features and closes open-loop perception drop."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["BridgeSim-NavHard (4s–16s)", "Unseen nuScenes & WOMD", "Reactive IDM & Safety-Critical Traffic"],
+      "key_insights": [
+        "TTA boosts Driving Score (DS) by +17.4 to +22.0 under reactive IDM traffic and +14.1 to +19.5 under safety-critical traffic across all three backbones.",
+        "TTA(RAP) reaches 80.92 DS / 91.68 EPDMS on BridgeSim (vs 52.08 / 72.41 raw RAP and 91.14 / 91.96 Human Expert), flattening long-horizon decay up to 16s.",
+        "Test-time scaling with more trajectory proposals only improves CL driving when paired with an unbiased truncated scorer — biased OL scorers fail to scale."
+      ],
+      "table": {
+        "caption": "BridgeSim Reactive Closed-Loop Evaluation (IDM & Safety-Critical Traffic, Table 1/2)",
+        "headers": ["Model", "IDM DS ↑", "IDM EPDMS ↑", "IDM RC ↑", "Safety-Crit DS ↑", "SC EPDMS ↑"],
+        "rows": [
+          ["DiffusionDrive", "45.30", "72.95", "59.93", "38.68", "68.16"],
+          ["TTA (DiffusionDrive)", "62.68 (+17.4)", "84.36", "72.28", "55.02 (+16.3)", "78.95"],
+          ["DiffusionDriveV2", "31.94", "65.43", "45.85", "28.17", "61.45"],
+          ["TTA (DiffusionDriveV2)", "53.96 (+22.0)", "77.47", "67.89", "47.64 (+19.5)", "71.66"],
+          ["RAP (ICLR'26)", "60.02", "76.85", "77.20", "51.83", "70.88"],
+          ["TTA (RAP)", "79.07 (+19.1)", "90.92", "86.21", "65.94 (+14.1)", "82.01"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/bridgesim/fig_5.png",
+        "caption": "Fig. 5 — TTA flattens long-horizon decay (4–16s), generalizes across NavHard/nuScenes/WOMD, and shows clear component gains from Truncated Q + Adaptive Replan."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clean causal decomposition: proves observational shift is fixable while objective mismatch is the core structural reason OL policies fail in CL.",
+        "Model-agnostic post-hoc remedy: delivers +14 to +22 DS gains on existing checkpoints (DiffusionDrive, RAP) without expensive end-to-end RL retraining.",
+        "Unified multi-dataset CL benchmark (nuPlan, WOMD, nuScenes, CARLA) with reactive IDM and adversarial traffic modes exposes real OL blind spots."
+      ],
+      "limitations": [
+        "TTA's History Comfort (HC) drops sharply on some baselines in Table 2 (e.g., 91.64 -> 36.18 on DiffusionDrive) when aggressive safety filtering overrides smooth OL plans.",
+        "Test-time filtering is still upper-bounded by the diversity and quality of candidate trajectories generated by the frozen base policy.",
+        "Long-term solution still requires objective-aligned closed-loop training rather than relying exclusively on test-time wrappers."
+      ],
+      "engineering_verdict": "Must-have diagnostic and test-time guardrail: never trust OL PDMS alone; pair multi-modal proposals with a horizon-truncated CL scorer and plan persistence.",
+      "discussion_question": "Should production E2E stacks invest compute in closed-loop RL post-training of the policy weights, or scale multi-modal proposal generation paired with learned closed-loop test-time verifiers?"
+    }
+  }
+}

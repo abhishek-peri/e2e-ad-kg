@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/rad",
+  "generated_from": "https://arxiv.org/html/2502.13144",
+  "slides": {
+    "title": {
+      "title": "RAD: Training an End-to-End Driving Policy via Large-Scale 3DGS-based RL",
+      "subtitle": "Closing the imitation-learning gap with decoupled PPO + IL regularization inside photorealistic 3D Gaussian Splatting replicas",
+      "guiding_question": "Can online reinforcement learning inside photorealistic 3DGS digital twins teach an E2E vision policy causal collision avoidance that imitation learning never learns?",
+      "authors": "Hao Gao, Shaoyu Chen, Bo Jiang, Bencheng Liao, Yiang Shi, Xiaoyang Guo, Yuechuan Pu, Haoran Yin, Xiangyu Li, Xinbang Zhang, Ying Zhang, Wenyu Liu, Qian Zhang, Xinggang Wang (HUST, Horizon Robotics)",
+      "venue": "arXiv 2025",
+      "date": "2025-02-18",
+      "visual_tags": ["Post-Training", "3DGS World Model", "Decoupled PPO", "RL + IL"]
+    },
+    "motivation": {
+      "why_important": [
+        "Pure imitation learning (IL) only observes safe expert trajectories, so policies suffer causal confusion and lack recovery behaviors when drifting off-distribution.",
+        "Safety-critical maneuvers (emergency braking, unprotected left turns, dense cut-ins) require closed-loop trial-and-error feedback on real-world sensor inputs."
+      ],
+      "prior_limitations": [
+        "Game-engine simulators (CARLA) exhibit large visual sim-to-real gaps that break camera-based E2E perception backbones.",
+        "NeRF-based neural simulators (UniSim, NeuRAD) render too slowly to support large-scale online RL rollout collection.",
+        "Pure RL from scratch is sample-inefficient and produces jerky, non-human driving styles (high deviation ADD 0.345), while sparse collision rewards yield weak gradients."
+      ],
+      "key_difference": [
+        "Reconstructs 4,305 risky real-world clips into fast, photorealistic 3D Gaussian Splatting (3DGS) digital twins for parallel closed-loop PPO rollouts.",
+        "Decouples lateral and longitudinal actions, rewards, value functions, and PPO clipping, and alternates RL with IL regularization + 4 directional auxiliary losses."
+      ],
+      "figure": {
+        "path": "assets/decks/rad/fig_1.png",
+        "caption": "Fig. 1 — Training paradigms: RAD combines large-scale IL pre-training with closed-loop RL post-training in photorealistic 3DGS environments."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Freeze a perception-pretrained BEV encoder, warm-start a decoupled lateral/longitudinal discrete policy via 2,000h IL, then post-train with parallel 3DGS PPO + directional auxiliary losses + IL regularization.",
+      "inputs": "Multi-view real-world (or 3DGS-rendered) camera image sequences, navigation embedding E_navi, and current ego kinematic state E_state.",
+      "outputs": "Decoupled categorical probability distributions over 0.5s discrete lateral (a^x) and longitudinal (a^y) actions plus decoupled critics V_x(s), V_y(s).",
+      "modules": [
+        "Frozen Perception Branch (Stage 1): BEV encoder + vectorized Map Head (lanes, signals) + Agent Head (3D boxes, velocity, multi-mode motion) producing structured tokens.",
+        "Dense Image Encoder + Planning Decoder: Separate image encoder preserves fine visual cues; cascaded Transformer decoder attends over [map, agent, image] tokens.",
+        "Decoupled Action & Value Heads: Separates lateral (steering) and longitudinal (speed) softmax policies pi(a^x|s), pi(a^y|s) and value critics V_x(s), V_y(s) to shrink RL exploration.",
+        "Parallel 3DGS Rollout Workers: N workers sample reconstructed 8-second dense-traffic 3DGS clips, step a kinematic bicycle model, and stream rollouts to a shared PPO buffer."
+      ],
+      "core_equation": "L(theta) = L_x^PPO + L_y^PPO + lambda_1 L_dc + lambda_2 L_sc + lambda_3 L_pd + lambda_4 L_hd",
+      "figure": {
+        "path": "assets/decks/rad/fig_2.png",
+        "caption": "Fig. 2 — RAD 3-Stage Framework: (1) Perception pre-training, (2) Planning IL pre-training (frozen BEV/map/agent), (3) Reinforced RL+IL post-training in 3DGS."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Reward-Action Causal Decoupling: Maps dynamic collision reward r_dc strictly to longitudinal advantage A^y (braking), and static/position/heading rewards (r_sc + r_pd + r_hd) to lateral advantage A^x (steering).",
+        "Dense Directional Auxiliary Losses: Directly push action logits away from collision/deviation directions (e.g., L_dc suppresses acceleration after rear-end risk; L_sc steers away from static curbs).",
+        "Alternating RL + IL Post-Training: Alternates PPO updates from 3DGS rollouts with supervised IL updates on real expert logs so safety gains never destroy human driving style."
+      ],
+      "training_stages": [
+        "Stage 1 — Perception Pre-training (2,000h real logs): Supervise BEV encoder, Map Head, and Agent Head with auto-labeled map & agent GT; then freeze all three permanently.",
+        "Stage 2 — Planning Pre-training (IL Warm-Start): Train Image Encoder + Planning Head on 2,000h ego odometry demos to avoid unstable RL cold starts and perception-planning gradient conflict.",
+        "Stage 3 — Reinforced Post-training (3,968 3DGS clips): Parallel workers run 8s closed-loop rollouts; alternate decoupled PPO + 4 auxiliary losses with IL regularization steps."
+      ],
+      "losses": [
+        "Decoupled PPO: Independent clipped surrogate objectives L_x^PPO(theta) and L_y^PPO(theta) using GAE advantages A_t^x and A_t^y.",
+        "Directional Auxiliary Objectives: L_dc (dynamic collision), L_sc (static collision), L_pd (positional deviation), L_hd (heading deviation) — removing all 4 raises CR from 0.089 to 0.249!"
+      ],
+      "figure": {
+        "path": "assets/decks/rad/fig_3.png",
+        "caption": "Fig. 3 — Reinforced Post-Training loop: N parallel 3DGS rollout workers populate a shared buffer while alternating PPO and IL gradient updates synchronize back to workers."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["337 Unseen Real-World 3DGS Closed-Loop Clips (8s)", "Real-World vs. 3DGS Behavioral Consistency Check"],
+      "key_insights": [
+        "Cuts overall Collision Ratio (CR) by 3x compared to SOTA IL baselines: 0.089 vs 0.270 (VADv2), 0.320 (TransFuser), 0.335 (VAD), and 0.341 (GenAD).",
+        "RL+IL synergy beats both extremes: pure IL has high CR (0.229), pure RL cuts CR (0.143) but drifts from human paths (ADD 0.345), while RL+IL achieves 0.089 CR and 0.257 ADD.",
+        "Both PPO AND directional auxiliary objectives are indispensable: PPO alone gets 0.249 CR, auxiliary losses alone get 0.187 CR, and combining both drops CR to 0.089."
+      ],
+      "table": {
+        "caption": "Closed-Loop 3DGS Benchmark & Stage-3 Ablations (337 Unseen Scenes, Tables 1 & 4)",
+        "headers": ["Method / Stage 3", "CR ↓", "Dyn. CR ↓", "Sta. CR ↓", "Dev. Ratio ↓", "ADD ↓", "Lat. Jerk ↓"],
+        "rows": [
+          ["TransFuser (IL)", "0.320", "0.273", "0.047", "0.235", "0.263", "0.142"],
+          ["VAD (IL)", "0.335", "0.273", "0.062", "0.314", "0.304", "0.550"],
+          ["VADv2 (IL)", "0.270", "0.240", "0.030", "0.243", "0.273", "0.171"],
+          ["RAD Stage 3: IL-only", "0.229", "0.211", "0.018", "0.066", "0.238", "0.103"],
+          ["RAD Stage 3: RL-only", "0.143", "0.128", "0.015", "0.080", "0.345", "0.085"],
+          ["RAD (RL + IL, Full)", "0.089 (3x↓)", "0.080", "0.009", "0.063", "0.257", "0.082"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/rad/fig_5.png",
+        "caption": "Fig. 5 — Sim-to-Real Consistency: the same policy produces closely matched camera views and closed-loop ego trajectories in 3DGS replicas and the real world."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Blueprint 3-stage recipe (Perception Pretrain -> IL Warm-Start -> 3DGS RL+IL Post-Train) that solves both cold-start instability and RL reward hacking.",
+        "Causal decoupling of lateral vs. longitudinal PPO + directional auxiliary losses makes sparse-reward vision RL actually converge in practice.",
+        "Demonstrates 3x collision reduction on unseen photorealistic real-world digital twins with low lateral jerk (0.082) and verified sim-to-real behavioral consistency."
+      ],
+      "limitations": [
+        "3DGS reconstruction degrades on non-rigid pedestrians, extreme viewpoints far from logged camera trajectories, and low-light night scenes.",
+        "Traffic agents in the experiments use log-replay rather than reactive policies — meaning rear-following cars do not yield when ego brakes early.",
+        "Reconstructing 4,305 per-clip 3DGS scenes requires heavy offline compute and private 2,000h driving logs, limiting external reproducibility."
+      ],
+      "engineering_verdict": "Production-grade post-training playbook: freeze perception, warm-start with IL, decouple lateral/longitudinal RL credit assignment, and always keep IL regularization in the loop.",
+      "discussion_question": "Because 3DGS clips use log-replay traffic and degrade under large view extrapolations, should RL post-training pair 3DGS with generative video repair or reactive multi-agent simulators?"
+    }
+  }
+}

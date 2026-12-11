@@ -34,7 +34,7 @@ jobs:
       - name: Strict schema, edge & content-security validation
         run: python3 scripts/kg.py validate --strict
 
-      - name: Build graph & hosted HTML explorer
+      - name: Build graph, export PPTX decks & assemble hosted explorer
         run: |
           REPO_BLOB_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}"
           python3 scripts/kg.py build --repo-url "${REPO_BLOB_URL}"
@@ -42,6 +42,12 @@ jobs:
           cp built/graph.html _site/index.html
           cp built/graph.json _site/graph.json
           cp built/INDEX.md _site/INDEX.md
+          if [ -d assets ]; then
+            cp -r assets _site/assets
+          fi
+          if [ -d decks ] && [ -n "$(ls -A decks/*.json 2>/dev/null)" ]; then
+            python3 scripts/export_pptx.py --all --out-dir _site/pptx
+          fi
           touch _site/.nojekyll
 
       - name: Setup GitHub Pages
