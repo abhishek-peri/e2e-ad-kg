@@ -208,16 +208,40 @@ def download_figure(url: str, dest_stem: Path, max_width: int = 1280) -> Path | 
     out_path = dest_stem.with_suffix(ext)
     out_path.write_bytes(data)
 
-    # Optionally resize wide images on macOS using built-in `sips` to keep repo lightweight
+    # Optionally resize/compress wide images (macOS `sips` or Linux ImageMagick `convert`)
     sips = shutil.which("sips")
+    magick = shutil.which("convert")
     if sips and ext in (".png", ".jpg"):
+        jpg_path = dest_stem.with_suffix(".jpg")
         try:
             subprocess.run(
-                [sips, "--resampleWidth", str(max_width), str(out_path)],
+                [
+                    sips, "-s", "format", "jpeg", "-s", "formatOptions", "82",
+                    "--resampleWidth", str(max_width), str(out_path), "--out", str(jpg_path),
+                ],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            if jpg_path.exists() and jpg_path.stat().st_size > 1024:
+                if out_path != jpg_path and out_path.exists():
+                    out_path.unlink()
+                return jpg_path
+        except Exception:
+            pass
+    elif magick and ext in (".png", ".jpg", ".webp"):
+        jpg_path = dest_stem.with_suffix(".jpg")
+        try:
+            subprocess.run(
+                [magick, str(out_path), "-resize", f"{max_width}x>", "-quality", "82", str(jpg_path)],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if jpg_path.exists() and jpg_path.stat().st_size > 1024:
+                if out_path != jpg_path and out_path.exists():
+                    out_path.unlink()
+                return jpg_path
         except Exception:
             pass
     return out_path
@@ -398,7 +422,7 @@ def generate_deck_for_node(
             continue
         fidx = sdata.pop("figure_index", None)
         if isinstance(fidx, int) and 0 <= fidx < len(avail_figs):
-            if fidx not in downloaded_map and fig_slot < 3:
+            if fidx not in downloaded_map and fig_slot < 4:
                 fig_slot += 1
                 saved = download_figure(avail_figs[fidx]["url"], fig_dir / f"fig_{fig_slot}")
                 if saved is not None:
@@ -411,13 +435,15 @@ def generate_deck_for_node(
 
     deck = {
         "node_id": nid,
-        "slug": slug,
-        "generated_from": extracted.get("source_url") or str(meta.get("url") or f"nodes/papers/{slug}.md"),
+        "generated_from": extracted.get("source_url") or str(meta.get("url") or node_path.relative_to(root)),
         "slides": slides,
     }
 
     errs = validate_deck_data(deck, root)
     if errs:
+        # Clean up any downloaded figures if deck failed validation
+        if fig_dir.exists():
+            shutil.rmtree(fig_dir, ignore_errors=True)
         raise RuntimeError(f"Deck validation failed for {nid}: {errs}")
 
     deck_path = root / "decks" / f"{slug}.json"
@@ -455,11 +481,21 @@ def main(argv: list[str] | None = None) -> None:
         if not api_key and not args.extract_only:
             print("GEMINI_API_KEY is not set; skipping automated deck generation.")
             return
-        for p in sorted((root / "nodes" / "papers").glob("*.md"), reverse=True):
-            if not (root / "decks" / f"{p.stem}.json").exists():
-                targets.append(p)
-                if len(targets) >= args.max_decks:
-                    break
+        candidates: list[tuple[str, Path]] = []
+        for sub in ("papers", "blogs"):
+            sub_dir = root / "nodes" / sub
+            if not sub_dir.exists():
+                continue
+            for p in sub_dir.glob("*.md"):
+                if not (root / "decks" / f"{p.stem}.json").exists():
+                    try:
+                        meta, _ = parse_markdown_node(p)
+                        dt = str(meta.get("date") or "")
+                    except Exception:
+                        dt = ""
+                    candidates.append((dt, p))
+        candidates.sort(key=lambda x: (x[0], x[1].stem), reverse=True)
+        targets = [p for _, p in candidates[: args.max_decks]]
     else:
         parser.print_help()
         sys.exit(1)
