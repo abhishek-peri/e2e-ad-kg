@@ -5,7 +5,7 @@ A Git-backed, **Markdown-first + Compiled SQLite/Graph** knowledge graph trackin
 - **Zero external dependencies**: Runs on stock Python 3.10+ (`sqlite3` with FTS5 + built-in YAML parser).
 - **Agent-native**: Ships with `.agents/skills/e2e-ad-kg/SKILL.md`, a 1-read `built/INDEX.md` map, strict schema validation, and a structured CLI (`scripts/kg.py`).
 - **Obsidian-compatible**: Every node in `nodes/` is standard Markdown with YAML frontmatter and `[[wikilinks]]`.
-- **Interactive web explorer**: Self-contained Apple-styled HTML5 graph explorer (`built/graph.html`) ready for offline use or free GitHub Pages hosting.
+- **Interactive web explorer**: Self-contained HTML5 graph explorer (`built/graph.html`) ready for offline use or free GitHub Pages hosting.
 
 ## Quick Start (Local)
 
