@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/mechanistic-interpretability-e2e-driving",
+  "generated_from": "https://arxiv.org/html/2610.41185",
+  "slides": {
+    "title": {
+      "title": "Mechanistic Interpretability for End-to-End Self-Driving",
+      "subtitle": "Auditing, steering, and improving a single-camera E2E trajectory planner via TopK Sparse Autoencoders",
+      "guiding_question": "Do Sparse Autoencoders trained on a black-box E2E driving planner recover visually grounded, causally steerable, and decision-useful internal features?",
+      "authors": "Manav Gagvani, Benjamin Namikas, Sivamurugan Velmurugan, Nysa Kumar, Shrey Sharma, Thomas Peterson, Pratyush Mathur, Hyunseo Chang, Rohan Paleja (Purdue University)",
+      "venue": "CoRL 2026",
+      "date": "2026-10-30",
+      "visual_tags": ["Cross-Cutting", "Sparse Autoencoders", "Causal Steering", "WOD-E2E"]
+    },
+    "motivation": {
+      "why_important": [
+        "As learned E2E driving policies transition onto public roads, post-deployment safety demands mechanistic observability into how internal representations drive actions.",
+        "Detecting whether a planner truly responds to visual hazards—rather than ego-history shortcuts—is critical for preventing causal confusion."
+      ],
+      "prior_limitations": [
+        "Auxiliary BEV occupancy, motion heads, or VLM captions expose extra outputs but do not reveal which internal features actually control trajectory selection.",
+        "Dense neural activations suffer from polysemanticity and superposition, making individual neurons uninterpretable to safety engineers.",
+        "Prior SAE work focused on LLMs and robot VLAs, leaving vision-only E2E driving planners without language backbones unexamined."
+      ],
+      "key_difference": [
+        "Trains TopK + AuxK Sparse Autoencoders directly on the bottleneck query activations of a strong single-camera E2E planner (SMTS) without any LLM.",
+        "Pairs ANOVA input variance decomposition, counterfactual visual edits, direct latent steering, and an SAE-based scorer adapter to verify causal utility."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Trains a compact monocular E2E trajectory scorer (SMTS), fits TopK+AuxK SAEs on its 4 transformer query blocks, and validates features via clustering, counterfactual edits, steering, and score correction.",
+      "inputs": "Single front-facing camera image, past ego state, and one-hot route intent (WOD-E2E long-tail driving benchmark).",
+      "outputs": "50 kinematic trajectory proposals (acceleration, yaw-rate rolled out over 5s) with learned scalar cost scores, plus sparse interpretable SAE latents z_l.",
+      "modules": [
+        "SMTS Visual Encoder: Frozen ViT-S Perception Encoder + lightweight convolutional adapter trained with an auxiliary dense depth head.",
+        "Bottleneck Query Decoder: Initializes 1 query Q (d=384) from ego history + route intent; updates Q across 4 transformer blocks attending to visual tokens.",
+        "Proposal & Scoring Heads: MLP decodes 50 kinematic control proposals; scorer MLP ranks proposals using flattened trajectories + detached Q'.",
+        "Per-Block TopK SAEs & Scorer Adapter: Reconstructs normalized query activations x_l with sparse TopK codes z_l; lightweight adapter predicts scorer error."
+      ],
+      "core_equation": "z = ReLU(TopK(W_enc x_tilde, k)),  L_SAE = L_rec + alpha_aux L_aux,  z_i' = max(0, z_i + alpha s_i)",
+      "figure": {
+        "path": "assets/decks/mechanistic-interpretability-e2e-driving/fig_1.jpg",
+        "caption": "Fig. 1 — Simple Monocular Trajectory Scorer (SMTS) architecture isolating visual-intent fusion in a single 384-dim query token across 4 transformer blocks."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Unsupervised Co-Activation Clustering: Graphs binarized final-block SAE features with Pearson correlation > 0.35 to discover 4 clean kinematic/intent clusters.",
+        "ANOVA Input Disambiguation: Recombines 9,000 validation images across 6 intent/ego histories, proving images drive 32.8% of latent variance (14.3% direct + 18.5% interaction).",
+        "Counterfactual Image Editing: Uses YOLO + VLM prompt generation + image editing to flip traffic lights or add stop signs while holding ego history/intent constant.",
+        "Causal Steering & Scorer Adaptation: Amplifying individual SAE features monotonically steers braking/curvature/lateral shift; an SAE adapter reduces scorer error."
+      ],
+      "training_stages": [
+        "Stage 1 Base Planner (SMTS): Train visual adapter, 4-block query decoder, proposal head, and scorer on 250K WOD-E2E samples (10 epochs, lr 1e-4).",
+        "Stage 2 SAE Fitting: Freeze SMTS, extract block query activations x_0..x_3 (normalized via geometric median + L2), and train separate TopK + AuxK SAEs.",
+        "Stage 3 Lightweight Scorer Adapter: Freeze SMTS and SAE encoder; train a small adapter on sparse SAE latents to predict per-proposal scorer error (L1 loss)."
+      ],
+      "losses": [
+        "SMTS trained with trajectory proposal supervision, proposal scoring loss, and auxiliary dense depth supervision on the visual adapter.",
+        "SAE trained with normalized reconstruction MSE L_rec plus AuxK dead-latent residual loss alpha_aux * L_aux.",
+        "Scorer correction adapter trained with L1 loss predicting original scoring head error epsilon_scorer to refine trajectory selection."
+      ],
+      "figure": {
+        "path": "assets/decks/mechanistic-interpretability-e2e-driving/fig_3.jpg",
+        "caption": "Fig. 2 — Pairwise Pearson correlation matrix of binarized block-3 SAE latents revealing 4 unsupervised clusters (C0–C3) aligned with route intent and speed."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Waymo Open Dataset E2E (WOD-E2E Val & Private Test)", "Counterfactual Visual Edit Suite", "SAE Latent Steering & Scorer Adaptation"],
+      "key_insights": [
+        "Compact monocular SMTS reaches 1.40 m val ADE and 7.765 test Rater Feedback Score, beating Latent TransFuser (1.50 m), GTRS-Dense (7.688), and DrivoR (7.645).",
+        "Unsupervised SAE clustering recovers route intent at 98.3% accuracy (99.8% straight, 92.9% left, 86.4% right) and separates slow vs fast straight driving.",
+        "Counterfactual stop edits align with direct braking steering (61% sign match, r=0.172), and the SAE scorer adapter cuts ADE@5s by 3.44% (rank 16.7 -> 15.6)."
+      ],
+      "table": {
+        "caption": "WOD-E2E Planning & Post-Hoc Scorer Adaptation Comparison (Section 4.1 & Appendix Table)",
+        "headers": ["Model / Adapter Variant", "WOD-E2E Val ADE ↓", "Test RFS ↑", "Mean Sel. Rank ↓", "ADE@5s Reduction ↑"],
+        "rows": [
+          ["Latent TransFuser", "1.50 m", "—", "—", "—"],
+          ["DrivoR", "1.49 m", "7.645", "—", "—"],
+          ["GTRS-Dense", "1.48 m", "7.688", "—", "—"],
+          ["SMTS Base Scorer (Ours)", "1.40 m", "7.765", "16.7 / 50", "0.00%"],
+          ["+ Dense Query Adapter", "—", "—", "16.2 / 50", "2.74%"],
+          ["+ SAE Latent Adapter (Ours)", "—", "—", "15.6 / 50", "3.44%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/mechanistic-interpretability-e2e-driving/fig_4.jpg",
+        "caption": "Fig. 3 — Paired counterfactual edits (green-to-red light, inserted stop sign) trigger specific SAE feature shifts and switch the planned trajectory to a stop."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First systematic mechanistic interpretability pipeline for vision-only E2E driving planners, combining ANOVA, counterfactual visual edits, and causal steering.",
+        "Proves sparse SAE latents are not just diagnostic: freezing the planner and attaching an SAE-conditioned scorer adapter outperforms dense-query and trainable controls.",
+        "Clean architectural design (SMTS) achieves SOTA WOD-E2E Rater Feedback Score (7.765) using only a single front camera without HD maps or LLMs."
+      ],
+      "limitations": [
+        "Evaluated entirely in open-loop on WOD-E2E; closed-loop stability of SAE latent steering and error correction remains untested.",
+        "Restricted to a single-camera 1-query architecture (SMTS), leaving multi-camera BEV/LiDAR and multi-token diffusion planners unexplored.",
+        "Counterfactual edits depend on generative image editors that can warp scenes, and edit-to-steering alignment is moderate (61% sign match, r=0.172)."
+      ],
+      "engineering_verdict": "Practical blueprint for E2E safety auditing: fitting TopK SAEs on bottleneck planner queries lets teams quantify visual-vs-kinematic reliance and build lightweight post-hoc scorer fixes.",
+      "discussion_question": "Can SAE feature monitors be deployed online as out-of-distribution or causal-confusion runtime alarms inside closed-loop production planners?"
+    }
+  }
+}

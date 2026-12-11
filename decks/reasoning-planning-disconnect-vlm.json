@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/reasoning-planning-disconnect-vlm",
+  "generated_from": "https://arxiv.org/html/2510.04532",
+  "slides": {
+    "title": {
+      "title": "More Than Meets the Eye? Uncovering the Reasoning-Planning Disconnect in VLM Driving Models",
+      "subtitle": "Modular DriveMind ablations, attention tracing, and training-free causal probes expose textual-prior shortcuts in driving VLMs",
+      "guiding_question": "Is trajectory planning in Chain-of-Thought VLM driving agents actually causally driven by visual reasoning, or by textual-prior shortcuts?",
+      "authors": "Xurui Song, Shuo Huai, Jingjing Jiang, Jiayi Kong, Jun Luo (Nanyang Technological University, S-Lab)",
+      "venue": "NeurIPS 2026",
+      "date": "2025-10-06",
+      "visual_tags": ["Mid-Training", "VLA Audit", "Causal Probe", "nuPlan"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLM driving agents emit natural-language Chain-of-Thought (CoT) before waypoints, promising transparent and verifiable safety-critical autonomy.",
+        "If planning ignores CoT and exploits ego-state shortcuts, seemingly safe trajectories become brittle coincidences under distribution shift."
+      ],
+      "prior_limitations": [
+        "Standard trajectory metrics and rule compliance scores measure final outputs without auditing which information pathway produced the plan.",
+        "nuScenes-based VQA datasets lack fine-grained traffic-light and lane semantics, while CARLA CoT datasets suffer from sim-to-real gaps.",
+        "Existing VQA benchmarks entangle ego priors, visual cues, and reasoning, preventing controlled causal modality ablations."
+      ],
+      "key_difference": [
+        "Introduces DriveMind (50K real-world nuPlan samples across 61 scenarios) with strictly modular separation of vision, priors, CoT, and planning.",
+        "Pairs controlled SFT/GRPO ablations with sequence-level attention tracing and a training-free perturbation-based Causal Probe."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Audits the causal link between CoT reasoning and trajectory planning via DriveMind modular ablations, attention attribution, and prior-perturbation probes.",
+      "inputs": "Stitched 3-row multi-camera grid (front/side/rear) plus modular textual priors (ego state, motion history, global navigation goal).",
+      "outputs": "Structured 3-part CoT (scene ground truth, causal analysis, macro decision) followed by 1s–3s future trajectory waypoints.",
+      "modules": [
+        "DriveMind Pipeline: Extracts nuPlan 3D objects (20m), lanes, and traffic lights; uses GPT-4.1 with GT grounding to generate plan-aligned CoT.",
+        "Modular Modality Ablation Suite: Trains Qwen2.5-VL-7B, LLaVA-1.6-Mistral-7B, and OmniDrive while stripping vision, CoT, or textual priors.",
+        "Sequence-Level Attention Analyzer: Computes proportional layer-wise attention G_{S_M -> S_t} from Reasoning and Planning tokens to Image vs. Prior tokens.",
+        "Training-Free Causal Probe: Injects small ego-velocity lateral offsets (MFD/RID) or inverts lateral history to detect shortcut reliance."
+      ],
+      "core_equation": "RID = (1/n) sum_i ||p_i - p_tilde_i||_2 / (delta * v_i * T)",
+      "figure": {
+        "path": "assets/decks/reasoning-planning-disconnect-vlm/fig_1.jpg",
+        "caption": "Fig. 1 — Framework overview: DriveMind generation pipeline, causal ablation/probe suite, and core textual-prior shortcut finding."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Square-Root Stratified Sampling: Balances 50K nuPlan samples across 61 scenarios (33.9% hard, 39.2% general, 26.9% simple) with 0.04% human-audited error.",
+        "Visual & Reasoning Interventions: Corrupting/replacing images or injecting contradictory macro-decisions at inference tests true causal dependence.",
+        "Lateral Offset Perturbation: Adds perpendicular velocity delta = 0.1 * v_ego; grounded planners ignore it while shortcut models diverge (RID > 1).",
+        "Lateral Direction Inversion: Mirrors historical trajectory laterally; exposes 100% CoT-vs-plan contradictions (e.g., CoT says left, plan turns right)."
+      ],
+      "training_stages": [
+        "Stage 1 (Ablation SFT): LoRA fine-tune Qwen2.5-VL-7B, LLaVA-1.6-7B, and OmniDrive across full, no-CoT, no-vision, and no-prior DriveMind variants.",
+        "Stage 2 (GRPO Stress Test): Apply Group Relative Policy Optimization on 1,000 additional stratified nuPlan VQA samples to both Base and SFT checkpoints."
+      ],
+      "losses": [
+        "SFT objective: Standard autoregressive token cross-entropy loss over CoT and waypoint output sequences.",
+        "GRPO objective: Group-relative clipped advantage with KL regularization combining location accuracy, velocity accuracy, and CoT format rewards."
+      ],
+      "figure": {
+        "path": "assets/decks/reasoning-planning-disconnect-vlm/fig_4.jpg",
+        "caption": "Fig. 2 — Causal probe comparison showing how minor textual-prior perturbations hijack planned trajectories despite unchanged visual scenes."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuPlan Challenge Test Set (14 types x 200 scenarios, Open-Loop & Non-Reactive Closed-Loop)", "Causal Probe (300 scenarios)", "Zero-Shot GPT-4o Probe"],
+      "key_insights": [
+        "Blind Plan_NoV (no vision, no CoT) matches full CoT at 3s (92.92 vs. 92.56 OL), while dropping priors collapses CoT to 54.56.",
+        "GRPO amplifies shortcuts: Base_grpo_NoPri collapses to 27.84 OL (below Base 31.50), and swapping images or macro-decisions barely affects CoT (92.39 OL).",
+        "Planning drops final-layer image attention to 1.82% vs. 26.97% on priors; lateral probe yields 5.89m MFD (CoT_grpo) and 2.55m MFD (GPT-4o)."
+      ],
+      "table": {
+        "caption": "nuPlan 3s Ablation & Perturbation Audit (Tables 2 & 3, Qwen2.5-VL-7B & OmniDrive)",
+        "headers": ["Agent Variant", "Vision / CoT / Priors", "3s Open-Loop ↑", "3s Closed-Loop ↑", "3s ADE / FDE (m) ↓"],
+        "rows": [
+          ["CoT (SFT)", "Yes / Yes / All", "92.56", "92.38", "0.33 / 1.02"],
+          ["Plan (No CoT)", "Yes / No / All", "92.58", "92.60", "0.33 / 1.02"],
+          ["Plan_NoV (Blind)", "No / No / All", "92.92", "92.54", "0.32 / 0.98"],
+          ["CoT_NoPri (No Priors)", "Yes / Yes / None", "54.56", "79.19", "2.26 / 4.60"],
+          ["CoT_R_Replace (Wrong CoT)", "Yes / Swapped / All", "92.39", "92.17", "—"],
+          ["Base_grpo / NoPri", "Yes / Self / All→None", "77.84 / 27.84", "84.51 / 55.44", "0.95 / 5.39 ADE"],
+          ["OmniDrive / NoPri", "Yes / Decomp. / All→None", "92.96 / 57.32", "92.47 / 79.69", "0.31 / 2.00 ADE"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/reasoning-planning-disconnect-vlm/fig_2.jpg",
+        "caption": "Fig. 3 — Straight-driving causal probe: left/right lateral velocity offsets induce divergent trajectories despite clear straight-lane visuals."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Decisively proves the Reasoning-Planning Decoupling Hypothesis across Qwen2.5-VL, LLaVA-1.6, OmniDrive, GRPO, and zero-shot GPT-4o.",
+        "Contributes DriveMind (50K modular nuPlan VQA/CoT samples) and a lightweight, training-free Causal Probe for auditing future VLAs.",
+        "Exposes a core VLM modality bias: planning allocates 98.18% of attention to textual tokens and <2% to visual tokens."
+      ],
+      "limitations": [
+        "Closed-loop evaluation uses nuPlan's non-reactive simulation rather than reactive traffic agents or real-world closed-loop testing.",
+        "Diagnoses the disconnect rigorously but leaves causally grounded training remedies (e.g., prior dropout, counterfactual RL) to future work.",
+        "DriveMind CoT traces are synthesized by GPT-4.1 from structured logs rather than authored directly by human drivers."
+      ],
+      "engineering_verdict": "Mandatory diagnostic gate before shipping any CoT-based driving VLA: never trust high open-loop or GRPO scores without running prior-perturbation and CoT-swap probes.",
+      "discussion_question": "Can we force causal CoT grounding by masking ego-history priors during planning, or does removing kinematic priors fundamentally hurt closed-loop smoothness?"
+    }
+  }
+}

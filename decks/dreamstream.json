@@ -1,0 +1,107 @@
+{
+  "node_id": "paper/dreamstream",
+  "generated_from": "https://arxiv.org/html/2609.26792",
+  "slides": {
+    "title": {
+      "title": "DreamStream: Towards Policy-Oriented Generative Simulation for End-to-End Driving",
+      "subtitle": "Simulator-grounded autoregressive video world model and FD_pi metric for faithful closed-loop E2E policy evaluation",
+      "guiding_question": "How can a generative closed-loop driving simulator preserve the exact perception cues E2E policies depend on while supporting adversarial traffic and diverse weather?",
+      "authors": "Ziyang Leng, Sicheng Mo, Seth Z. Zhao, Haoyuan Cai, Yu Zeng, Rowan McAllister, Bolei Zhou (UCLA, Toyota Research Institute)",
+      "venue": "CoRL 2026",
+      "date": "2026-09-22",
+      "visual_tags": ["World Model", "Generative Simulation", "Policy-Oriented Fidelity", "Navhard-CL"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop benchmarks miss compounding closed-loop errors, yet faithful closed-loop simulation demands both controllable traffic dynamics and policy-preserving visuals.",
+        "Visual realism alone is insufficient—if rendered frames distort lane geometry or agent cues, E2E policy perception breaks down before decision-making is tested."
+      ],
+      "prior_limitations": [
+        "Game-engine simulators (BridgeSim, Bench2Drive) offer controllable traffic but suffer a severe sim-to-real visual gap that corrupts real-trained E2E policies.",
+        "Prior world models (DriveArena, MagicDrive) inherit narrow in-domain appearance from small driving logs and can score lower than game engines on policy fidelity.",
+        "Standard metrics like FID/FVD correlate poorly with downstream driving behavior (r=+0.11 / +0.08) and miss safety-critical local layout corruptions."
+      ],
+      "key_difference": [
+        "Couples a physics traffic simulator with a distilled autoregressive video model (Traffic-Guided + Diverse-Scene Distillation) maintaining KV-cached long-horizon layout fidelity.",
+        "Introduces FD_pi—a multi-policy Fréchet distance over scene-context features—and Navhard-CL to stress-test policies under adversarial agents and adverse weather."
+      ],
+      "figure": {
+        "path": "assets/decks/dreamstream/fig_1.jpg",
+        "caption": "Fig. 1 — DreamStream motivation: bridging the sim-to-real visual gap via policy-oriented alignment while retaining controllable closed-loop traffic dynamics."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Pair a physics simulator rendering HD-map and 3D-box layouts with a 3-stage distilled autoregressive video model (KV-cached Wan2.1/2.2) to feed real-time, policy-faithful camera streams into E2E planners.",
+      "inputs": "Initial world state s_0 and anchor frame o_0 (logged or synthesized), per-step ego trajectory tau_t from policy pi, simulator layout projections c_t, and scene text prompt p.",
+      "outputs": "Autoregressive photorealistic camera frames o_{t+1:t+Delta_r} aligned to simulator state, plus closed-loop DS, EPDMS, and RC scores across Navhard-CL.",
+      "modules": [
+        "Physics Traffic Simulator (S): Executes the first Delta_r steps of ego plan tau_t, steps log-replay/IDM/adversarial traffic, and renders perspective HD-map + 3D-box layouts c_t.",
+        "Autoregressive Video Model (G_phi): Generates camera chunks conditioned on layouts c_t, prompt p, and an early-timestep latent KV cache K_i for long-horizon consistency.",
+        "Traffic-Guided & Diverse-Scene Distillation: Applies classifier-free layout guidance (p=0.1 dropout) plus synthetic weather/lighting clips so the causal student retains OOD visual diversity.",
+        "FD_pi Evaluator & Navhard-CL Suite: Computes normalized Fréchet distance over scene-context features across 5 public E2E policies and turns NAVSIM navhard into interactive Base/AdvBehavior/AdvWeather buckets."
+      ],
+      "core_equation": "FD_pi(v) = (1/|Pi|) sum_{pi_k in Pi} FD_tilde(Phi_{pi_k}, Phi_tilde_{pi_k}^{(v)}) / Tr(Sigma_{pi_k})",
+      "figure": {
+        "path": "assets/decks/dreamstream/fig_2.jpg",
+        "caption": "Fig. 2 — DreamStream closed-loop cycle: E2E policy plans -> physics simulator updates agents & projects traffic layout -> KV-cached AR video model renders next frames."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Traffic-Guided Distillation (TGD): Extrapolates conditional vs. layout-dropped teacher predictions G_hat_T = G_T(c_empty) + w*(G_T(c) - G_T(c_empty)), cutting nuScenes FD_pi from 12.18 to 9.50.",
+        "Diverse-Scene Distillation (DSD): Distills on synthetic weather/lighting clips so the student stops reverting to narrow training-log appearance by rollout step 100.",
+        "Early-Timestep KV Cache: Anchors causal attention on early latent states, reducing long-horizon autoregressive FD_pi drift by 68% on nuScenes and 48% on NAVSIM.",
+        "Real-Time Throughput: Runs at 20.2 gen fps / 10.1 sim fps (49.5 ms/frame, 32 GB VRAM) with Wan2.1-1.3B and 16.9 gen fps / 8.8 sim fps with Wan2.2-5B on RTX PRO 6000."
+      ],
+      "training_stages": [
+        "Stage 1 (Controllable Teacher): Fine-tune pretrained video backbone G_T on traffic-layout conditions c=(c_layout, o_0) with 10% layout dropout for CFG guidance.",
+        "Stage 2 (Causal Student Distillation): Distill G_T into a few-step chunk-level autoregressive student G_theta using ground-truth context plus diverse synthetic weather/lighting clips.",
+        "Stage 3 (Self-Forcing Stabilization): Train G_theta on its own noised autoregressive rollouts to close the train-test exposure gap (~200 A100 GPU-days total)."
+      ],
+      "losses": [
+        "Stages 1–3 follow multi-stage conditional video diffusion and causal Self-Forcing distillation objectives using CFG-guided teacher targets on both real logs and diverse synthetic scenes.",
+        "Evaluation metric FD_pi requires zero training, computing trace-normalized Fréchet distance over frozen scene-context embeddings of DrivoR, DiffusionDrive, LTF, RAP, and SparseDriveV2."
+      ],
+      "figure": {
+        "path": "assets/decks/dreamstream/fig_3.jpg",
+        "caption": "Fig. 4 — Qualitative nuScenes val comparison: DreamStream preserves lane geometry, traffic elements, and dynamic vehicle layout far more faithfully than prior video simulators."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Val (FD_pi / FID / FVD)", "NAVSIM navtest (FD_pi)", "Navhard-CL (Base / AdvBehavior / AdvWeather)"],
+      "key_insights": [
+        "Cuts FD_pi by 1.6x on nuScenes (7.27 vs. HUGSIM 11.68, DriveArena 15.68) and 4.7x on NAVSIM (5.47 vs. DriveArena 25.45, BridgeSim 56.13); held-out FD_pi correlates strongly with PDMS (r=-0.65 vs. FID +0.11).",
+        "On Navhard-Base, every E2E policy scores highest under DreamStream (e.g., DiffusionDrive 59.68 DS vs. 46.19 BridgeSim and 32.02 DriveArena), confirming photorealism without alignment hurts evaluation.",
+        "Navhard-AdvBehavior exposes massive oracle-vs-learned scorer bias (up to +14.17 DS for DrivoR) and proposal-coverage collapse (-12.98 to -16.66 DS); Navhard-AdvWeather reveals snow/sand road drops (-4.52 / -3.64 DS)."
+      ],
+      "table": {
+        "caption": "Policy-Oriented Alignment (FD_pi) & Navhard-Base Closed-Loop Evaluation (Tables 1 & 2a)",
+        "headers": ["Simulator", "nuScenes FD_pi ↓", "NAVSIM FD_pi ↓", "DD Navhard DS ↑", "LTF Navhard DS ↑"],
+        "rows": [
+          ["BridgeSim (Game Engine)", "—", "56.13", "46.19", "40.64"],
+          ["DriveArena (World Model)", "15.68", "25.45", "32.02", "38.27"],
+          ["HUGSIM (3DGS Recon.)", "11.68", "—", "—", "—"],
+          ["DreamStream (Ours)", "7.27 (1.6x better)", "5.47 (4.7x better)", "59.68", "53.28"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/dreamstream/fig_4.jpg",
+        "caption": "Fig. 5 — Closed-loop rollout in DreamStream: realistic, layout-faithful camera observations support reactive multi-step policy evaluation under Navhard-CL."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Identifies and fixes a subtle evaluation pitfall: photorealistic generators like DriveArena can perturb E2E policy perception worse than game engines when layout fidelity drifts.",
+        "FD_pi gives AV simulation teams a principled, policy-grounded metric (2.3x more sensitive to 2m agent shifts/lane drops than FID) that predicts closed-loop behavior.",
+        "Navhard-CL directly diagnoses three actionable E2E planner failures: scorer miscalibration, adversarial proposal coverage gaps, and road-surface weather brittleness."
+      ],
+      "limitations": [
+        "Autoregressive video generation still accumulates visual drift over very long rollouts despite KV-cache anchoring.",
+        "High upfront distillation compute (~200 A100 GPU-days) and inference memory (32–67 GB VRAM on RTX PRO 6000 for 10.1–8.8 sim fps).",
+        "Closed-loop testing remains simulation-bound rather than validated directly against on-road vehicle-in-the-loop rollouts."
+      ],
+      "engineering_verdict": "Must-adopt evaluation tool for E2E post-training teams: use FD_pi to validate any generative simulator before trusting its closed-loop policy rankings or RL rollouts.",
+      "discussion_question": "If E2E policies are later RL-post-trained inside DreamStream, will they exploit residual generative artifacts unless the FD_pi policy panel is continuously refreshed?"
+    }
+  }
+}

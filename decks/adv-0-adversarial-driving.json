@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/adv-0-adversarial-driving",
+  "generated_from": "https://arxiv.org/html/2603.15221",
+  "slides": {
+    "title": {
+      "title": "Preference-Guided Adversarial Policy Optimization for Long-Tail Robust Driving",
+      "subtitle": "Closing the loop between scenario generation and RL policy hardening via a preference-guided zero-sum Markov game",
+      "guiding_question": "How can we co-evolve realistic adversarial traffic directly against an improving driving policy's shifting failure modes without unstable bi-level RL?",
+      "authors": "Tong Nie, Yihong Tang, Junlin He, Yuewen Mei, Jie Sun, Lijun Sun, Wei Ma, Jian Sun (PolyU, Tongji University, McGill University)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-03-16",
+      "visual_tags": ["Post-Training", "Adversarial RL", "Iterative Preference Learning", "Long-Tail Safety"]
+    },
+    "motivation": {
+      "why_important": [
+        "Naturalistic driving logs are overwhelmingly benign, starving E2E policies of rare but safety-critical cut-ins, sudden brakes, and occlusions.",
+        "True deployment safety requires exposing policies to their live long-tail vulnerabilities as they improve, rather than replaying static edge cases."
+      ],
+      "prior_limitations": [
+        "Misaligned objectives: decoupled scenario generators (CAT, KING, SAGE) optimize collision-only heuristics, missing off-road, stalling, and comfort/progress failures.",
+        "Nonstationary blind spot: fixed adversarial priors fail to track the shifting vulnerability frontier of an evolving defender policy.",
+        "Uncertified & unstable: direct bi-level adversarial RL through physical simulators suffers high gradient variance, mode collapse, and zero generalization guarantees."
+      ],
+      "key_difference": [
+        "Directly aligns Generalized Adversarial Utility (GAU) with the defender's exact negative cumulative return inside a KL-regularized zero-sum Markov game.",
+        "Replaces unstable adversarial policy gradients with online Iterative Preference Learning (IPL) guided by a fast geometric proxy reward evaluator."
+      ],
+      "figure": {
+        "path": "assets/decks/adv-0-adversarial-driving/fig_1.jpg",
+        "caption": "Fig. 4 — ADV-0 exposes non-collision long-tail failures (stalling, path deviation, progress collapse) that collision-only adversarial generators overlook."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Alternates inner-loop Gibbs resampling and online Iterative Preference Learning (IPL) of a traffic adversary with outer-loop algorithm-agnostic defender optimization in a zero-sum Markov game.",
+      "inputs": "Scene context (map topology, initial traffic state from WOMD logs), pretrained multi-modal traffic prior G_ref, and current defender policy pi_theta.",
+      "outputs": "Physically plausible long-tail adversarial traffic rollouts and a hardened, algorithm-agnostic driving policy (RL agent or motion planner).",
+      "modules": [
+        "Pretrained Multi-Modal Traffic Generator (G_psi) — Generates K physically plausible candidate background agent trajectories conditioned on scene context X.",
+        "Proxy Reward Evaluator — Vectorized geometric scorer estimating expected defender return against a dynamic buffer H_ego(X) of N recent ego rollouts without stepping physics.",
+        "Temperature-Scaled Gibbs Sampler — Reweights K candidates via softmax over negative proxy returns (optimal tau=0.1) to approximate the closed-form optimal adversary.",
+        "Online IPL Updater — Curates margin- and diversity-filtered preference pairs (Y_w, Y_l) on-the-fly and updates G_psi with DPO-style KL-regularized loss against frozen G_ref.",
+        "Algorithm-Agnostic Defender Loop — Optimizes any RL policy (GRPO, PPO, SAC, TD3, Lagrangian) or trajectory planner (PlanTF, SMART) against live adversarial rollouts."
+      ],
+      "core_equation": "P*_adv(Y|X) = (1/Z) P_prior(Y|X) exp(-J(pi_theta, Y) / tau)"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Closed-Form Gibbs Target — Relaxing the critical-event indicator into negative defender return yields a KL-constrained Gibbs posterior balancing attack severity with prior plausibility.",
+        "Fast Proxy Ranking — Monte Carlo scoring over cached ego responses reaches Spearman rho=0.77 with oracle simulator rollouts (0.80 pairwise accuracy, 0.84 top-4 recall).",
+        "Filtered Online Preference Pairs — Keeps candidate pairs only when return gap exceeds margin delta=5 and trajectory L2 exceeds spatial threshold xi=2m, filtering proxy noise.",
+        "Certified Generalization Bound — Proves Nash Equilibrium contraction (Thm. 3.1) and bounds real-world long-tail return via adversarial return minus a KL-drift penalty (Thm. 3.2)."
+      ],
+      "training_stages": [
+        "Initialization — Initialize adversarial generator G_psi from frozen naturalistic traffic prior G_ref on WOMD scenarios in MetaDrive; warm up ego history buffer via log replay.",
+        "Inner Loop (Adversary Evolution) — Sample K candidates, score via proxy evaluator, resample training attacks at tau=0.1, and update G_psi via streaming mini-batch IPL.",
+        "Outer Loop (Defender Hardening) — Update ego policy pi_theta (RL or GRPO-finetuned planner) on closed-loop rollouts against the evolved adversary; repeat alternating updates."
+      ],
+      "losses": [
+        "IPL preference objective: -mean log sigma(tau * [log(G_psi(Y_w|X)/G_ref(Y_w|X)) - log(G_psi(Y_l|X)/G_ref(Y_l|X))]) with streaming gradient accumulation.",
+        "Defender objective: Standard cumulative return maximization J(pi_theta, P_psi) balancing route completion, speed tracking, and safety/comfort penalties."
+      ],
+      "figure": {
+        "path": "assets/decks/adv-0-adversarial-driving/fig_3.jpg",
+        "caption": "Fig. 12 — Proxy reward evaluator validation: estimated returns correlate strongly with oracle simulator rollouts (Spearman rho=0.77), enabling stable IPL ranking."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["MetaDrive + WOMD Adversarial Cross-Validation (6 RL Algos x 5 Envs)", "Mined Real-World WOMD Long-Tail Sets (TTC/PET/Dynamics/Rare)", "Learning-Based Motion Planners (PlanTF, SMART)"],
+      "key_insights": [
+        "Across 6 RL algorithms and 5 test environments, ADV-0 (w/ IPL) achieves best avg Route Completion (0.710), Crash (0.240), Reward (46.09), and Cost (0.556).",
+        "On unseen mined real-world WOMD long-tail events (reactive traffic), ADV-0 slashes Near-Miss Rate to 63.45% (vs. CAT 83.04%, Replay 89.53%) and RDP violations to 33.70%.",
+        "Fine-tuning SOTA planners with ADV-0 (GRPO) cuts crashes by 26.23% on PlanTF (0.357 -> 0.263) and 22.88% on SMART (0.396 -> 0.305) while lifting reward +16–17%."
+      ],
+      "table": {
+        "caption": "Cross-Environment Generalization (Macro Mean Across 6 RL Algorithms, Table 2) & Real-World Long-Tail (Table 4)",
+        "headers": ["Training Method", "Avg RC ↑", "Avg Crash ↓", "Avg Reward ↑", "Real Near-Miss ↓", "Real RDP Viol. ↓"],
+        "rows": [
+          ["Replay (Naturalistic)", "—", "—", "—", "89.53%", "69.73%"],
+          ["CAT (Decoupled Adv.)", "0.676", "0.279", "42.33", "83.04%", "44.80%"],
+          ["Heuristic Adversary", "—", "—", "—", "74.46%", "48.79%"],
+          ["ADV-0 (w/o IPL)", "0.683", "0.258", "42.74", "—", "—"],
+          ["ADV-0 (w/ IPL, Ours)", "0.710", "0.240", "46.09", "63.45%", "33.70%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/adv-0-adversarial-driving/fig_4.jpg",
+        "caption": "Fig. 14 — Qualitative comparison in Left-turn, Sudden-brake, and Cut-in scenarios: ADV-0 proactively yields and avoids crashes where baseline agents collide."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly unifies adversarial scenario generation and RL post-training via DPO-style online preference learning, avoiding unstable adversarial policy gradients.",
+        "Algorithm-agnostic and lightweight overhead (5.9h vs. 4.0h for CAT; 23.4 GB VRAM), improving six distinct RL algorithms plus PlanTF and SMART planners.",
+        "Backed by both theoretical generalization bounds (KL trust region) and zero-shot gains on naturally occurring real-world WOMD long-tail clips."
+      ],
+      "limitations": [
+        "Relies on online closed-loop physical simulation (MetaDrive) with state/kinematic inputs, limiting direct scalability to massive training fleets.",
+        "Extending ADV-0 to raw camera-based E2E policies requires neural rendering (e.g., 3DGS/world models) to synthesize perturbed sensor views.",
+        "Finetuned imitation motion planners still trail end-to-end RL policies due to covariate shift and trajectory re-planning horizon latency."
+      ],
+      "engineering_verdict": "Strong post-training blueprint for closed-loop traffic simulation: cast adversarial scenario mining as online KL-regularized preference optimization tied directly to the ego reward.",
+      "discussion_question": "Can ADV-0's geometric proxy reward evaluator and online IPL loop scale to 3DGS closed-loop visual simulators like AlpaSim without blowing up rendering budgets?"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/five-vla",
+  "generated_from": "https://arxiv.org/html/2609.18623",
+  "slides": {
+    "title": {
+      "title": "FIVE-VLA: Fast and EffectIVE Autonomous Driving with Recurrent Action Memory",
+      "subtitle": "641M-parameter edge-ready VLA compressing high-res images to 98 tokens with single-pass decoding and Recurrent Action Memory",
+      "guiding_question": "How can we build an edge-deployable VLA that preserves high-resolution perception and temporal reasoning without heavy 7B backbones or autoregressive text latency?",
+      "authors": "Kemal Oksuz, Alexandru Buburuzan, Yuhan Yao, Puneet K. Dokania (Robert Bosch GmbH, Five AI)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-09-16",
+      "visual_tags": ["Mid/Post-Training", "641M FastVLM", "Recurrent Action Memory", "30 FPS A100"]
+    },
+    "motivation": {
+      "why_important": [
+        "Vehicular edge hardware demands compact, real-time VLAs that preserve high-resolution spatial detail and multi-step temporal consistency.",
+        "Safety-critical maneuvers like emergency braking, giving way, and overtaking depend on tracking relative agent motion across frames."
+      ],
+      "prior_limitations": [
+        "Existing VLAs use massive 3B-7B backbones (ORION runs at ~1 fps on A100, OOMs on T4) and waste multiple passes on AR text or CoT tokens.",
+        "Tile-based encoders (SimLingo's InternViT) split 448x896 frames into two tiles producing 512 tokens and blocking cross-tile spatial interaction.",
+        "Explicit past-waypoint inputs trigger the closed-loop copycat shortcut, while vision-domain memories (Flex, QT-Former) disrupt pre-trained VLM adapters."
+      ],
+      "key_difference": [
+        "Adopts FastVLM (FastViTHD + Qwen2, 641M total) to encode 448x896 images into just 98 untiled tokens and bypass AR text generation in single-pass mode.",
+        "Introduces Recurrent Action Memory (RAM, 17M params) that recursively conditions current action queries on prior LLM output action tokens without modifying the VLM."
+      ],
+      "figure": {
+        "path": "assets/decks/five-vla/fig_1.jpg",
+        "caption": "Fig. 1 — Temporal motivation in emergency braking and architectural comparison: vision-domain temporal adapters vs. recursive refinement vs. FIVE-VLA's action-domain RAM."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Pair a 641M FastVLM backbone (98 visual tokens/frame) and single-pass prompt trick with a 2-block Recurrent Action Memory (RAM) decoding path and speed waypoints.",
+      "inputs": "Single (or 4-view) 448x896 camera image(s), text-encoded ego velocity, two navigation target points, prompt text, and prior step action tokens Q_hat_action^{t-1}.",
+      "outputs": "Decoupled BEV path waypoints (1m spatial intervals for steering) and speed waypoints (fixed time intervals), plus optional CoT/VQA text modes.",
+      "modules": [
+        "FastViTHD Vision Encoder (125M): Hybrid strided-conv + attention encoder compressing 448x896 frames into 98 global tokens (5.2x fewer than SimLingo, 21x fewer than ViT).",
+        "Single-Pass Efficient Driving: Appends invariant prompt suffix ('Waypoints:' + EOS) to input so O_text is empty, eliminating 4 AR decoding passes (~2x speedup).",
+        "RAM Encoder & Decoder (17M): 1 self-attention block encodes prior action tokens Q_hat^{t-1}; 1 cross-attention block updates LayerNorm'd learnable queries Q_action.",
+        "Qwen2 LLM & Dual MLP Heads: Jointly processes visual, text, route, and RAM action tokens, then decodes separate path and speed waypoint heads."
+      ],
+      "core_equation": "Q_RAM^{t-1} = RAMEncoder(Q_hat_action^{t-1});  O_path, O_speed = h_phi(g_theta(X, T, O_text, RAMDecoder(Q_action, Q_RAM^{t-1})))",
+      "figure": {
+        "path": "assets/decks/five-vla/fig_2.jpg",
+        "caption": "Fig. 2 — FIVE-VLA architecture: FastViTHD extracts 98 untiled vision tokens; lightweight RAM (orange) feeds prior LLM action tokens back into current action queries."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Zero-Initialized Residual RAM: Sets RAMDecoder attention/MLP output projections to zero so Q_action passes cleanly via skip connections at stage-2 start.",
+        "Avoiding Stream-Batch Degradation: Proves sequential stream batches (T>2) hurt IID gradient diversity, motivating 2-stage training rather than training RAM from scratch.",
+        "Dual-Instance RAM Accumulation: Runs a staggered secondary instance that pre-fills memory and swaps into primary every T/2 steps to generalize beyond T=4 training horizon."
+      ],
+      "training_stages": [
+        "Stage 1 (IID Pre-Adaptation, No RAM): Fine-tunes FastVLM + action heads on SimLingo (~2M CARLA frames, 140h w/ CoT+VQA) or NVIDIA Physical AI AV (~860h).",
+        "Stage 2 (RAM Fine-Tuning, 4 Epochs): Freezes vision encoder, optimizes LLM + RAM + decoders on T=4 streams with gradient accumulation and full stop-gradient across steps.",
+        "Inference: Runs single-pass Efficient Driving with RAM Accumulation (or optional CoT/VQA mode), converting path/speed waypoints to controls via dual PID controllers."
+      ],
+      "losses": [
+        "Supervised trajectory regression losses on path waypoints (spatial 1m) and speed waypoints (temporal), plus standard AR cross-entropy on CoT/VQA text streams.",
+        "On NVIDIA Physical AI AV, perturbs route target points with Student's t noise during training/eval to prevent expert-trajectory leakage."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 Scenarios)", "Fail2Drive In-Dist. & OOD Generalisation", "NVIDIA Physical AI AV (~350h Real-World Test)", "Edge GPU Throughput (T4 / A100 / H200)"],
+      "key_insights": [
+        "Sets SOTA on Bench2Drive (90.95 DS, 77.27% SR), beating SimLingo by +10.0% SR and even camera+LiDAR BridgeDrive (74.99% SR) using a single front camera.",
+        "Gap widens on Fail2Drive OOD hazards (+9.7 HM over SimLingo); on real-world NVIDIA AV cuts collision rate 10.2% (1-view) and 7.7% (4-view) with 5.2x fewer tokens.",
+        "RAM boosts Give Way (+26.67), Overtaking (+7.40), Emergency Brake (+6.11), and smoothness (+10.2%), running at 3.89 fps on T4 (~8x SimLingo) and 30 fps on A100."
+      ],
+      "table": {
+        "caption": "Closed-Loop Bench2Drive, Fail2Drive OOD & Efficiency Comparison (Tables 1, 3, 6 & 7)",
+        "headers": ["Method", "#Params", "T4 / A100 fps ↑", "Bench2Drive DS / SR ↑", "Fail2Drive Gen. DS / SR ↑"],
+        "rows": [
+          ["ORION (Multi-view)", "7B", "OOM / 0.98", "77.74 / 54.62%", "51.2 / 46.0%"],
+          ["AutoVLA (Multi-view, CoT)", "3B", "— / ~1.0", "78.84 / 57.73%", "—"],
+          ["BridgeDrive (Cam+LiDAR)", "E2E", "—", "87.99 / 74.99%", "—"],
+          ["SimLingo (1-view, 512 tok)", "1B", "0.50 / 7.99", "85.07 / 67.27%", "71.7 / 55.0%"],
+          ["FIVE-VLA w/o RAM (98 tok)", "624M", "5.35 / 30.85", "88.49 / 73.03%", "75.9 / 61.0%"],
+          ["FIVE-VLA + 10 Ego Hist.", "624M", "—", "85.95 / 70.00%", "73.2 / 60.0%"],
+          ["FIVE-VLA (Ours, +RAM)", "641M", "3.89 / 29.96", "90.95 / 77.27%", "77.5 / 67.0%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/five-vla/fig_3.jpg",
+        "caption": "Fig. 4 — Real-world NVIDIA Physical AI AV rollouts: (a) FIVE-VLA brakes cleanly for stopped traffic vs. SimLingo; (b) 4-view FIVE-VLA improves parked-car clearance over 1-view."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Proves aggressive visual token compression (98 untiled tokens) + bypassing AR text yields an 8x edge speedup while improving closed-loop accuracy.",
+        "RAM cleanly solves temporal VLA modeling without disrupting pretrained vision-language adapters or triggering ego-history copycat shortcuts.",
+        "Validated across CARLA closed-loop, OOD Fail2Drive hazards, and 860h real-world multi-view NVIDIA Physical AI AV data."
+      ],
+      "limitations": [
+        "RAM Accumulation runs a second inference stream to pre-fill memory, trimming T4 throughput from 5.35 fps (no RAM) to 3.89 fps.",
+        "Default single-view setup still limits merging ability (+0.83 gain from RAM), requiring multi-view cameras for lateral blind-spot awareness.",
+        "Bypassing CoT in default mode trades away step-by-step verbalized explainability during real-time driving."
+      ],
+      "engineering_verdict": "Strong template for production-viable edge VLAs: combine compact untiled hybrid vision encoders, single-pass action decoding, and zero-init action-space recurrence.",
+      "discussion_question": "Why does conditioning on latent previous action tokens (RAM) avoid the closed-loop copycat shortcut that hurts explicit past-waypoint history (-8.6% SR)?"
+    }
+  }
+}

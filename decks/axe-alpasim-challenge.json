@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/axe-alpasim-challenge",
+  "generated_from": "https://arxiv.org/html/2611.30511",
+  "slides": {
+    "title": {
+      "title": "AXE: AlpaSim E2E Closed Loop Challenge Technical Report",
+      "subtitle": "Full-stack closed-loop E2E driving pipeline combining failure-aware curation, 3DGS HD map auto-labeling, gated scoring, and AlpaSim PPO",
+      "guiding_question": "How do you engineer a safe, production-style E2E driving stack from raw data curation and map auto-labeling through 3DGS closed-loop RL?",
+      "authors": "Joonhee Lim, Seonmyeong Lee, Sihwan Hwang, Hanbin Jang, Hiwon Shin, Dogun Kim, Hyelin Jo, Hyeonjun Jeong, ..., Dongsuk Kum (KAIST AXE Lab)",
+      "venue": "NeurIPS 2026 Workshop (AlpaSim E2E Challenge Innovation Award)",
+      "date": "2026-11-23",
+      "visual_tags": ["Full-Stack", "Post-Training", "3DGS Auto-Labeling", "AlpaSim PPO"]
+    },
+    "motivation": {
+      "why_important": [
+        "Winning closed-loop photorealistic driving (NVIDIA AlpaSim) demands more than a planner head—it requires balanced failure data, accurate maps, safety filtering, and interactive RL.",
+        "Pure imitation learning trained on imbalanced real logs suffers covariate shift, compounding errors, and off-road or collision failures in reactive closed-loop rollouts."
+      ],
+      "prior_limitations": [
+        "Base NuRec (~2K clips) lacks coverage of rare turns, lane changes, and high-speed scenarios, while manually labeling 300K PAI-AV clips is prohibitively expensive.",
+        "Perspective-only 3DGS road reconstruction (PseudoMapTrainer) suffers multi-view semantic inconsistencies without 3D geometric anchors.",
+        "Unfiltered vocabulary trajectory scorers can still rank colliding or off-road trajectories highly under closed-loop distribution shift."
+      ],
+      "key_difference": [
+        "Unifies 3-paradigm failure-aware curation (1,400 PAI-AV clips), LiDAR+DINOv3-enhanced 3DGS HD map auto-labeling, and a BEV perception feasibility gate over 8,192 trajectories.",
+        "Fine-tunes only 0.54M LoRA planner parameters with PPO inside 48 parallel 3DGS NVIDIA AlpaSim sessions while keeping the 48.3M IL model frozen."
+      ],
+      "figure": {
+        "path": "assets/decks/axe-alpasim-challenge/fig_3.jpg",
+        "caption": "Fig. 4 — VLM-guided data curation examples with structured scene tags used to retrieve complex urban failure scenarios from NVIDIA PAI-AV."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Curates failure-matched PAI-AV clips, auto-labels semantic BEV HD maps via 3DGS, trains a DINOv3+BEVFormer coarse-to-fine gated vocabulary planner, and hardens it via LoRA-PPO in AlpaSim.",
+      "inputs": "3 temporal frames (t-1.0, t-0.5, t) from 3 front/side cameras (512x256), current frame from 2 rear cameras (512x256), ego state, and 20 route waypoints.",
+      "outputs": "Single top-ranked 4-second trajectory (40 poses at 0.1s) selected from an 8,192-trajectory k-means vocabulary after feasibility gating and tracked via MPC.",
+      "modules": [
+        "Multi-Paradigm Data Curation — Selects 1,400 unique PAI-AV clips across 4 rounds via kinematic/object rules, Qwen VLM tagging, and SparseDrive spatiotemporal embedding retrieval.",
+        "3DGS HD Map Auto-Labeler — Extends PseudoMapTrainer with static semantic LiDAR supervision, Mask2Former (MapillaryVistasV2) labels, and DINOv3 ViT-L distillation to render BEV maps.",
+        "DINOv3 + BEVFormer Encoder — ViT-S backbone and 3-layer BEVFormer fuse ego-aligned temporal features into a 112x112 BEV grid (pooled to 56x56) plus 256 rear-view tokens.",
+        "Coarse-to-Fine Gated Scorer (DriveSuprim-based) — Scores 8,192 anchors on NC, DAC, EP, product, and imitation; re-scores top 256 while BEV detection/segmentation gates out unsafe paths.",
+        "AlpaSim LoRA-PPO Post-Trainer — Freezes the 48.3M IL policy and optimizes 0.54M LoRA decoder adapters + 1.78M critic at 2 Hz across 48 parallel 3DGS simulator sessions."
+      ],
+      "core_equation": "r_t = RC_t * LD_t - Cor_t - T_t   (hard termination T_t in {0,1} on collision/off-road)",
+      "figure": {
+        "path": "assets/decks/axe-alpasim-challenge/fig_1.jpg",
+        "caption": "Fig. 1 — AXE 5-stage end-to-end development workflow: Data Curation, 3DGS HD Map Auto-labeling, E2E Model, Imitation Learning, and AlpaSim RL."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Perception-Based Feasibility Gate — Checks candidate ego footprints against BEV-detected objects and predicted drivable-area rasters, demoting unsafe trajectories below passing ones.",
+        "LiDAR + DINOv3 Road Gaussian Supervision — Fusing static LiDAR point clouds and DINOv3 ViT-L embeddings into road surface Gaussians resolves multi-view perspective map inconsistency.",
+        "2 Hz Downsampled 3DGS RL — Stepping PPO at 2 Hz (from native 10 Hz AlpaSim) lowers 3DGS rendering cost and simplifies long-horizon credit assignment.",
+        "KL-Anchored LoRA Post-Training — Updating only 0.54M LoRA weights with exact KL regularization (beta=0.02) prevents catastrophic forgetting of IL perception and driving priors."
+      ],
+      "training_stages": [
+        "Stage 1 (Curation & Auto-Labeling) — Curates 1,400 PAI-AV clips (from 10K labeled subset of 300K) and renders ego-centric BEV drivable-area/map pseudo-labels via 3DGS.",
+        "Stage 2 (3-Phase IL on 4x H200) — Trains 20 epochs perception-only, 5 epochs planner-only (frozen backbone/BEV), and 5 epochs joint on NuRec + PAI-AV (batch 64, lr=1e-4).",
+        "Stage 3 (AlpaSim PPO on 8x H100) — Fine-tunes 0.54M LoRA + 1.78M critic over 1,761 train / 441 val NuRec scenes for 17 epochs (buffer 2,048, minibatch 512, lr=1e-4)."
+      ],
+      "losses": [
+        "Perception losses: Focal loss for 3D object classification, Hungarian-matched L1 for 3D bounding boxes, and class-weighted cross-entropy for BEV segmentation.",
+        "IL planning losses: Soft cross-entropy imitation plus auxiliary NC, DAC, EP, and product score regression over all 8,192 coarse and top-256 fine MPC-rolled-out candidates.",
+        "RL objective: PPO with exact KL penalty (beta=0.02) relative to SFT policy optimizing route completion x lateral alignment minus corridor and hard safety termination penalties."
+      ],
+      "figure": {
+        "path": "assets/decks/axe-alpasim-challenge/fig_2.jpg",
+        "caption": "Fig. 8 — HD map auto-labeling pipeline: static semantic LiDAR, Mask2Former perspective semantics, and DINOv3 features jointly supervise 3DGS road surface reconstruction."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NVIDIA AlpaSim E2E Closed-Loop Challenge (Physical AI AV Track)", "NVIDIA NuRec 26.01 & 26.04 (1,761 Train / 441 Val RL Scenes)", "NVIDIA PAI-AV Curated Subset (1,400 Clips)"],
+      "key_insights": [
+        "Demonstrates a complete, innovation-award-winning systems recipe bridging raw fleet logs, 3DGS map auto-labeling, gated vocabulary IL, and online 3DGS RL.",
+        "Parameter-efficient RL post-training requires updating just 1.1% of policy weights (0.54M LoRA on top of 48.3M frozen IL) across 48 parallel AlpaSim 3DGS sessions.",
+        "Note: as a concise challenge technical report, public leaderboard scores are omitted in the arXiv text; the paper instead documents exact curation taxonomies, compute budgets, and safety limits."
+      ],
+      "table": {
+        "caption": "AXE Pipeline Specification, Data Scale & Training Budget (Sections 2 & 3)",
+        "headers": ["Pipeline Stage", "Data / Environment", "Key Architecture / Method", "Scale / Compute Config"],
+        "rows": [
+          ["Data Curation", "10K subset of 300K PAI-AV", "Scenario rules + Qwen VLM + SparseDrive emb.", "4 rounds -> 1,400 unique clips"],
+          ["HD Map Auto-Label", "1,400 PAI-AV clips", "PseudoMapTrainer + LiDAR + Mask2Former + DINOv3-L", "Ego-centric BEV pseudo-labels"],
+          ["IL Policy Training", "NuRec (~2K) + 1,400 PAI-AV", "DINOv3 ViT-S + BEVFormer + 8,192->256 Scorer + Gate", "48.3M params; 20+5+5 ep (4x H200)"],
+          ["Closed-Loop RL", "AlpaSim 3DGS (1,761 tr / 441 val)", "Frozen IL + 0.54M LoRA + 1.78M Critic, PPO (beta=0.02)", "48 parallel envs @ 2 Hz, 17 ep (8x H100)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Pragmatic full-stack systems engineering: shows how data curation, 3DGS auto-labeling, safety gating, and LoRA-PPO fit together into one coherent closed-loop stack.",
+        "Perception-based feasibility gate provides an explicit, interpretable safety layer on top of learned trajectory scoring using shared BEV features.",
+        "Unusually transparent safety and failure-mode disclosure covering vocabulary limits, missing comfort metrics, rear-view blind spots, and traffic-light omission."
+      ],
+      "limitations": [
+        "Fixed 8,192-anchor k-means vocabulary cannot synthesize out-of-vocabulary maneuvers such as tight U-turns or multi-point turns.",
+        "Ride comfort (acceleration, jerk, yaw rate) is absent from scoring criteria, and traffic-light states are omitted from planner labels (red-light violation risk).",
+        "Feasibility gate depends solely on front-view BEV perception, so missed detections or rear-camera-only agents can bypass the safety filter."
+      ],
+      "engineering_verdict": "Strong reference architecture for industrial closed-loop E2E stacks: combine DINOv3+BEVFormer gated scoring with 3DGS auto-labeling and low-rank PPO in photorealistic simulation.",
+      "discussion_question": "In closed-loop 3DGS RL, is freezing the perception backbone and updating only 0.54M planner LoRA weights sufficient, or does visual distribution shift eventually demand joint perception adaptation?"
+    }
+  }
+}

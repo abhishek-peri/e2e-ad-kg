@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/trailblazer-speculative-trajectory-decoding",
+  "generated_from": "https://arxiv.org/html/2612.01806",
+  "slides": {
+    "title": {
+      "title": "Trailblazer: Speculative Trajectory Decoding for Faster Autoregressive Driving VLAs",
+      "subtitle": "Single-stage kinematic speculative decoding with geometric prefix acceptance for frozen driving VLAs",
+      "guiding_question": "How can we accelerate sequential action-token decoding in autoregressive driving VLAs without retraining the target model or degrading trajectory safety?",
+      "authors": "Haibo Hu, Lianming Huang, Qiao Li, Chun Jason Xue (CityU Hong Kong, MBZUAI)",
+      "venue": "arXiv 2026",
+      "date": "2026-12-01",
+      "visual_tags": ["Post-Training", "Speculative Decoding", "Driving VLA", "nuScenes"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autoregressive driving VLAs unify scene reasoning and trajectory generation, but serial token-by-token decoding creates severe on-vehicle latency.",
+        "Near-term driving waypoints follow smooth ego kinematics and admit cheap one-shot approximation, whereas later horizons need full VLA reasoning."
+      ],
+      "prior_limitations": [
+        "Token compression and early exiting still retain sequential decoding dependencies, while parallel-generation architectures require altering pretrained objectives.",
+        "Robotic VLA speculative methods target 7-DoF manipulation and exact/token-space matching rather than planar (x, y) driving trajectory geometry.",
+        "Repeated multi-round speculation on harder late-horizon waypoints wastes verification compute without reliably extending accepted prefixes."
+      ],
+      "key_difference": [
+        "Reuses frozen VLA multimodal prefill features plus ego kinematics in a tiny 0.78M–1.85M draft head predicting all six waypoints in ~1 ms.",
+        "Runs one parallel verification pass and accepts the longest prefix within metric (x, y) tolerances, then lets the frozen VLA complete the suffix."
+      ],
+      "figure": {
+        "path": "assets/decks/trailblazer-speculative-trajectory-decoding/fig_1.jpg",
+        "caption": "Fig. 1 — Native sequential autoregressive VLA decoding versus Trailblazer single-stage speculative drafting, parallel verification, and target continuation."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Reuse frozen VLA prefill features and ego state to draft six waypoints via a bicycle prior plus residuals, verify once in parallel, and autoregressively complete only the unaccepted suffix.",
+      "inputs": "Multi-view camera images, driving command, ego-motion state (speed, yaw rate, curvature), and the frozen VLA's final prefill hidden state h.",
+      "outputs": "Completed 6-waypoint (3s) planar ego trajectory (x, y) in ego coordinates with preserved target VLA planning behavior.",
+      "modules": [
+        "Shared-Prefill Kinematic Draft Head — fuses LayerNorm(h) and encoded ego features into a parameter-free bicycle rollout plus learned coordinate residuals.",
+        "Native Action-Token Encoder — converts drafted metric waypoints into the frozen VLA's native discrete action token sequence.",
+        "Single-Pass Parallel Verifier — runs one causal target forward pass reusing the prefill KV cache and decodes reference waypoints in <1 ms.",
+        "Geometric Prefix Acceptor — checks longitudinal (<=0.3 m) and lateral (<=0.5 m) bounds chronologically, stopping at the first violation.",
+        "KV-Trimmed Target Continuation — trims the KV cache to the accepted waypoint boundary and completes remaining tokens autoregressively."
+      ],
+      "core_equation": "traj_d = B(v, a, omega) + R_phi(LN(h) || E_phi(e));   accept prefix i while |x_i^d - x_i^v| <= tau_x (0.3m) and |y_i^d - y_i^v| <= tau_y (0.5m)",
+      "figure": {
+        "path": "assets/decks/trailblazer-speculative-trajectory-decoding/fig_2.jpg",
+        "caption": "Fig. 3 — Trailblazer pipeline: shared-prefill drafting (a), single-pass parallel target verification (b), and geometric prefix acceptance with target continuation (c)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Teacher-Aligned Offline Caching: Caches frozen VLA prefill states and greedy Top-1 trajectories once so draft training never re-runs the VLA.",
+        "Kinematic Prior + Contextual Residual: Parameter-free bicycle rollout B(v, a, omega) anchors short horizons while a 3-layer MLP predicts contextual coordinate residuals.",
+        "Waypoint-Aligned KV Trimming: Discards rejected suffix tokens at complete waypoint boundaries so causal attention states stay exact without recomputation.",
+        "Single-Stage Verification Budget: Avoids diminishing multi-round drafting on uncertain late horizons by handing the remaining suffix directly to the target."
+      ],
+      "training_stages": [
+        "Offline Cache Extraction: Run frozen OpenDriveVLA-0.5B or R&B-EnCoRe (Qwen3-VL-4B) greedily on nuScenes train to record prefill state h and Top-1 trajectories.",
+        "Lightweight Draft-Head Training: Optimize only the 0.78M / 1.85M draft head (ego encoder 16->96->96, 2-layer kinematic MLP, 3-layer residual MLP) with target frozen.",
+        "Deployment Inference: Prefill once -> ~1 ms draft -> single parallel verification pass -> trim KV cache -> autoregressive continuation for unaccepted suffix."
+      ],
+      "losses": [
+        "Weighted Smooth L1 position loss L_p emphasizing early waypoints and lateral accuracy, since early errors terminate prefix acceptance.",
+        "Margin box loss L_b penalizing deviations beyond acceptance tolerances (tau_x=0.3 m, tau_y=0.5 m) plus step displacement loss L_s preserving motion progression."
+      ],
+      "figure": {
+        "path": "assets/decks/trailblazer-speculative-trajectory-decoding/fig_3.jpg",
+        "caption": "Fig. 4 — Shared-prefill kinematic draft training: frozen VLA teacher labels (a), bicycle rollout + residual branches (b), and three-term teacher-aligned loss (c)."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Validation Open-Loop Planning (OpenDriveVLA-0.5B, R&B-EnCoRe Qwen3-VL-4B)", "Wall-Clock Latency & Prefix Acceptance Analysis"],
+      "key_insights": [
+        "Delivers 2.17x decoding (1.65x E2E) speedup on OpenDriveVLA-0.5B and 2.89x decoding (2.73x E2E) speedup on R&B-EnCoRe with <=0.02 m avg L2 change.",
+        "Accepts 4.33/6 (OpenDriveVLA) and 4.60/6 (R&B-EnCoRe) waypoints on average, achieving full 6/6 zero-continuation acceptance in 41.1% and 42.8% of frames.",
+        "Verification plus target continuation rescues standalone draft errors at 3s on OpenDriveVLA, cutting L2 from 1.04 m to 0.58 m and collision from 0.69% to 0.28%."
+      ],
+      "table": {
+        "caption": "nuScenes Val Planning Quality, Wall-Clock Latency & Speedup (Tables II & IV, 4x L20 GPUs)",
+        "headers": ["Method", "Avg L2 (m) ↓", "Avg Col (%) ↓", "Prefill (ms)", "Dec. (ms) ↓", "E2E (ms) ↓", "Dec. / E2E Speedup ↑"],
+        "rows": [
+          ["OpenDriveVLA-0.5B (Orig.)", "0.35", "0.12", "446.0", "1194.0", "1640.0", "1.00x / 1.00x"],
+          ["OpenDriveVLA + Trailblazer (0.78M)", "0.37", "0.14", "446.0", "549.7", "995.7", "2.17x / 1.65x"],
+          ["R&B-EnCoRe 4B (Orig.)", "0.52", "0.23", "74.2", "2274.6", "2348.8", "1.00x / 1.00x"],
+          ["R&B-EnCoRe + Trailblazer (1.85M)", "0.53", "0.24", "74.2", "787.8", "861.9", "2.89x / 2.73x"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/trailblazer-speculative-trajectory-decoding/fig_4.jpg",
+        "caption": "Fig. 6 — Qualitative straight-driving and turning trajectories on nuScenes showing accepted draft prefixes and frozen VLA continuations."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Plug-and-play post-training accelerator: keeps the target VLA backbone and native action tokenizer completely frozen with <2M added parameters.",
+        "Matches compute to horizon difficulty—kinematics clear predictable straight prefixes in ~1 ms while the full VLA handles complex late-horizon turns.",
+        "Cleanly generalizes across distinct autoregressive VLA scales (0.5B and 4B) and action tokenizations via metric-space geometric comparison."
+      ],
+      "limitations": [
+        "Fixed multimodal prefill latency (e.g., 446 ms on OpenDriveVLA) is untouched and caps total end-to-end speedup when prefill dominates.",
+        "Evaluated only on open-loop nuScenes and trajectory-only R&B-EnCoRe; closed-loop reactivity and long CoT reasoning prefixes remain untested.",
+        "Relaxed geometric acceptance can slightly nudge collision rates (+0.01–0.02 pp) and depends on manual (tau_x, tau_y) tolerance tuning."
+      ],
+      "engineering_verdict": "High-leverage, low-risk post-training speedup for any autoregressive driving VLA—pair with vision-token pruning or prefill caching to push full E2E latency into real-time budgets.",
+      "discussion_question": "Should geometric acceptance tolerances (tau_x, tau_y) adapt dynamically to vehicle speed and nearby obstacle proximity rather than staying fixed at (0.3 m, 0.5 m)?"
+    }
+  }
+}

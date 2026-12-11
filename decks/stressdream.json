@@ -1,0 +1,111 @@
+{
+  "node_id": "paper/stressdream",
+  "generated_from": "https://arxiv.org/html/2606.00267",
+  "slides": {
+    "title": {
+      "title": "StressDream: Steering Video World Models for Robust Policy Evaluation and Improvement",
+      "subtitle": "Inference-time initial-noise optimization with VLM gradients and Gaussian typical-set regularization to uncover plausible failures",
+      "guiding_question": "How can we efficiently steer pretrained diffusion video world models at inference time to imagine rare, high-impact yet plausible failure outcomes for policy evaluation and hardening?",
+      "authors": "Junwon Seo, Sushant Veer, Ran Tian, Wenhao Ding, Apoorva Sharma, Karen Leung, Edward Schmerling, Marco Pavone, Andrea Bajcsy (CMU, NVIDIA Research, Univ. of Washington, Stanford)",
+      "venue": "CoRL 2026",
+      "date": "2026-05-29",
+      "visual_tags": ["Post-Training", "Video World Model", "Noise Optimization", "Stress Testing"]
+    },
+    "motivation": {
+      "why_important": [
+        "Action-conditioned video world models promise scalable policy evaluation and improvement without dangerous real-world failures.",
+        "Robust policies must identify ego actions whose plausible future distribution contains high-impact hazards like collisions or task failures."
+      ],
+      "prior_limitations": [
+        "Nominal world-model rollouts under-explore tail events, missing rare critical failures unless prohibitively many expensive denoising samples are drawn.",
+        "Naive gradient optimization over massive initial noise spaces (~1M–11M dims in driving WMs) pushes noise out-of-distribution, generating implausible artifacts.",
+        "Backpropagating exact gradients through 50-step iterative video diffusion denoising causes prohibitive memory overhead and vanishing gradients."
+      ],
+      "key_difference": [
+        "Treats the diffusion probability-flow ODE's initial Gaussian noise as a control variable steered at inference time by differentiable Qwen-VL text-event log-odds.",
+        "Constrains optimized noise to the high-dimensional Gaussian typical set (norm concentration, blockwise isotropy, spectral whiteness) while using score-distillation gradient approximation."
+      ],
+      "figure": {
+        "path": "assets/decks/stressdream/fig_2.jpg",
+        "caption": "Fig. 2 — Nominal vs. steered imaginations: StressDream surfaces text-specified failure modes only when plausible under the learned world model."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Optimizes a pretrained diffusion video world model's initial Gaussian noise via VLM semantic gradients and typical-set regularization to find worst-case plausible rollouts.",
+      "inputs": "Observation history (camera frames + proprioception), candidate ego-action sequence, and an inference-time natural-language target event prompt (e.g., 'a collision occurs').",
+      "outputs": "Steered plausible future video imaginations revealing worst-case risks, enabling minimax action selection and robust VLA policy fine-tuning.",
+      "modules": [
+        "Frozen Diffusion Video World Model: Maps initial Gaussian noise epsilon (1M–11M dims) deterministically via probability-flow ODE to future video o = f_theta(epsilon, o_hist, a).",
+        "Semantic VLM Objective (Qwen-VL): Scores whether generated video o matches prompt l via differentiable single-token log-odds log p(yes|o,l) - log p(no|o,l).",
+        "Gaussian Typical-Set Plausibility Objective: Jointly regularizes chi-square norm shell, permuted blockwise isotropy, and 2D-FFT spectral flatness.",
+        "Score-Distillation Gradient Approximator: Replaces full multi-step denoising backprop with beta * grad_o C_sem(o) + grad_epsilon C_pla(epsilon)."
+      ],
+      "core_equation": "a* = argmin_a max_eps [ C_sem(f_theta(eps, o_hist, a); l) + C_pla(eps) ]",
+      "figure": {
+        "path": "assets/decks/stressdream/fig_4.jpg",
+        "caption": "Fig. 6 — Outer-loop policy improvement: fine-tuning VLA policy pi_0.5 with StressDream imaginations favors actions robust under worst-case plausible futures."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Density vs. Typical Set: In high dimensions, high-density vectors like zero are atypical and yield corrupted videos; StressDream enforces chi-square radius ||eps||_2 ≈ sqrt(D).",
+        "Isotropy & Spectral Whiteness: Random-permutation subvector covariance regularization eliminates local coordinate patterns, while 2D-FFT bin-variance regularization blocks frequency artifacts.",
+        "Flexible Text-Driven Events: Covers 9 nuanced driving safety events (pedestrian/cyclist crossing, adjacent-lane merge, stop-sign violation, ego collision) without retraining the WM.",
+        "Grounded Plausibility: Controlled Naughty Dubins Car tests confirm steering triggers failures only when physically supported by the WM distribution."
+      ],
+      "training_stages": [
+        "Stage 1 (Frozen Pretrained WM): Starts from off-the-shelf diffusion video world models for autonomous driving and robotic manipulation with zero weight updates.",
+        "Stage 2 (Inner Inference-Time Steering): Runs iterative gradient ascent on initial noise epsilon combining VLM semantic gradients and typical-set plausibility gradients.",
+        "Stage 3 (Outer Policy Evaluation & Improvement): Ranks candidate actions by worst-case steered outcomes or fine-tunes a VLA policy (pi_0.5) to suppress failure-prone actions."
+      ],
+      "losses": [
+        "Semantic objective: C_sem(o; l) = log p_VLM(yes | o, l) - log p_VLM(no | o, l) using Qwen-VL.",
+        "Plausibility regularizer: C_pla(eps) = lambda_1 * (-(||eps||_2 - sqrt(D))^2) + lambda_2 * (-1/k ||Sigma_hat - I_k||_F^2) + lambda_3 * (-Var(p_hat_b))."
+      ],
+      "figure": {
+        "path": "assets/decks/stressdream/fig_1.jpg",
+        "caption": "Fig. 1 — Naughty Dubins Car validation: steered imaginations achieve high failure-detection TPR/TNR by surfacing plausible failures nominal rollouts miss."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Naughty Dubins Car (True Dynamics Verification)", "Autonomous Driving Video WM (9 Traffic Event Categories)", "Robotic Manipulation Video WM (6 Tasks, 1,040 Trajectories)", "VLA Policy Improvement (pi_0.5)"],
+      "key_insights": [
+        "Boosts failure-detection recall across state-of-the-art driving and manipulation video world models from 54% (nominal) to 94%.",
+        "Feeding steered imaginations into policy improvement raises VLA (pi_0.5) task success rate from 39% to 71% by suppressing actions with risky plausible futures.",
+        "Plausibility regularization keeps OOD Score near nominal (171.7 vs. 167.1 nominal; better than 194.5 classifier guidance), whereas removing all regularization explodes OOD Score to 696.6."
+      ],
+      "table": {
+        "caption": "Noise Typicality & Video Plausibility Ablation (Table 1)",
+        "headers": ["Method", "Norm Conc. ↑", "Isotropy ↓", "Spectral White. ↓", "OOD Score ↓"],
+        "rows": [
+          ["Nominal", "-7.6", "0.02", "0.03", "167.1"],
+          ["Best-of-N", "-7.6", "0.02", "0.03", "167.4"],
+          ["Classifier Guidance", "-7.6", "0.02", "0.03", "194.5"],
+          ["StressDream (Full)", "-6.3", "0.02", "0.00", "171.7"],
+          ["w/o Norm Concentration", "-31.7", "0.08", "0.06", "206.1"],
+          ["w/o Isotropy", "-5.6", "0.03", "0.11", "187.3"],
+          ["w/o Spectral Whiteness", "-6.3", "0.00", "0.11", "172.2"],
+          ["w/o All Regularization", "-717.6", "0.83", "0.36", "696.6"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/stressdream/fig_3.jpg",
+        "caption": "Fig. 3 — Steering driving video world models: hits target safety events far more reliably than Best-of-N while preserving visual realism via C_pla."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Training-free, plug-and-play inference steering for any diffusion video world model, driven by arbitrary text-specified safety criteria.",
+        "Principled high-dimensional Gaussian typical-set regularization prevents OOD hallucination collapse (OOD 171.7 vs. 696.6 unregularized).",
+        "Closes the loop from rare-event stress testing (54%→94% recall) directly to tangible VLA policy robustness gains (39%→71% success)."
+      ],
+      "limitations": [
+        "Iterative forward/backward optimization through both a video WM and Qwen-VL is suitable for offline evaluation/post-training rather than online control.",
+        "Plausibility is bounded by the pretrained world model's learned distribution and Qwen-VL's video-judgment accuracy—cannot surface physics missing from the WM.",
+        "Score-distillation gradient approximation trades exact multi-step diffusion Jacobians for memory efficiency."
+      ],
+      "engineering_verdict": "Strong post-training stress-testing engine: turns frozen video world models into targeted adversarial safety evaluators for offline VLA red-teaming and RL/fine-tuning.",
+      "discussion_question": "How should we calibrate StressDream's adversarial pessimism in offline post-training so driving policies avoid rare collisions without becoming overly timid in normal traffic?"
+    }
+  }
+}

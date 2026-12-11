@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/drivemind-belief-tracking",
+  "generated_from": "https://arxiv.org/html/2610.32069",
+  "slides": {
+    "title": {
+      "title": "DriveMind: Mind-Evolving Belief Tracking for Closed-Loop Autonomous Driving",
+      "subtitle": "Particle-filter-inspired multi-hypothesis VLM belief tracking paired with an asynchronous fast diffusion controller",
+      "guiding_question": "How can MLLM-based drivers avoid premature commitment to wrong single-frame interpretations under traffic ambiguity while maintaining real-time closed-loop control?",
+      "authors": "Yan Shi, Kehua Chen, Jiarui Qi, Yihong Tang, Haicheng Liao, Yinhai Wang (UW, McGill, UMich)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-10-23",
+      "visual_tags": ["Mid-Training", "Belief Tracking", "Particle Filter VLA", "Bench2Drive"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real traffic is partially observable and ambiguous—a slowing car or curb-side pedestrian admits multiple plausible intents until later frames arrive.",
+        "In closed-loop driving, acting prematurely on a single wrong explanation shifts future observations in ways that compound the initial error."
+      ],
+      "prior_limitations": [
+        "Existing MLLM drivers (DriveGPT4, GPT-Driver, SimLingo) reason from scratch each frame and commit to one Chain-of-Thought explanation, discarding past hypotheses.",
+        "Prior LLM uncertainty estimators measure static variance across answers to one prompt rather than tracking how belief evolves across sequential frames.",
+        "Classical Bayesian belief planners rely on rigid predefined state spaces that cannot represent open-ended long-tail hazards expressed in natural language."
+      ],
+      "key_difference": [
+        "Maintains a weighted belief set of K=4 open-ended natural-language hypotheses updated across frames via particle-filter Predict, Correct, and Resample steps.",
+        "Decouples slow (~2 Hz) VLM belief tracking from a fast (~10 Hz) diffusion trajectory controller conditioned on the belief-weighted embedding."
+      ],
+      "figure": {
+        "path": "assets/decks/drivemind-belief-tracking/fig_1.jpg",
+        "caption": "Fig. 1 — Instance-based single-chain CoT per frame (a) vs. DriveMind's mind-evolving multi-hypothesis belief tracking across time (b)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Propagate, score, and resample K=4 natural-language scene hypotheses inside a slow (~2 Hz) VLM reasoner, then condition a fast (~10 Hz) diffusion planner on their belief-weighted text embedding.",
+      "inputs": "Sequential multi-view visual history H_t, previous action a_{t-1}, and prior belief set B_{t-1} = {(h_{t-1}^k, w_{t-1}^k)}_{k=1}^K.",
+      "outputs": "Updated normalized belief state B_t, interpretable marginalized maneuver distribution p(u_t | H_t), and receding-horizon 8-waypoint ego trajectory a_t.",
+      "modules": [
+        "Hypothesis Propagator (Predict): Prompts the VLM to evolve each prior hypothesis h_{t-1}^k given a_{t-1} and new visual observation x_t.",
+        "Evidence-Consistency Scorer (Correct): VLM scores each hypothesis in [1,10] against x_t (rescaled to [0,1]) and updates weights multiplicatively via exp(s_t^k / beta).",
+        "ESS Diversity Resampler (Resample): Monitors Effective Sample Size ESS_t = 1 / sum(w_t^k)^2; when ESS_t < alpha*K, resamples and regenerates near-duplicate pairs (cosine sim > 0.9).",
+        "Asynchronous Fast Diffusion Controller (D): Runs at ~10 Hz (45 ms, 20 DDPM steps), denoising 8 ego-frame waypoints conditioned on weighted belief embedding c_t = sum w_t^k E_M(h_t^k) and visual features."
+      ],
+      "core_equation": "w_tilde_t^k = w_{t-1}^k exp(s_t^k / beta),   c_t = sum_{k=1}^K w_t^k E_M(h_t^k),   eps_hat = eps_theta(a_t^tau, tau, c_t, Phi(H_t))",
+      "figure": {
+        "path": "assets/decks/drivemind-belief-tracking/fig_2.jpg",
+        "caption": "Fig. 2 — DriveMind architecture: slow VLM tracks multi-hypothesis beliefs asynchronously while a fast diffusion planner generates real-time trajectories from weighted belief embeddings."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Soft Multi-Hypothesis Conditioning: Feeds the weighted average embedding c_t across all K hypotheses—not just argmax—so uncertain beliefs naturally yield cautious, smooth trajectories.",
+        "Semantic Collapse Prevention: Combines particle-filter ESS resampling with VLM embedding cosine-similarity checks (rho=0.9) to regenerate redundant hypotheses into distinct plausible intents.",
+        "Asynchronous Dual-Rate Execution: Slow VLM updates (120 ms, K=4) run asynchronously with fast diffusion (45 ms), cutting mean step latency from 177.0 ms to 65.5 ms (s=4).",
+        "Hypothesis Count Saturation: Diversity and effective hypotheses rise steeply up to K=4 (covering straight, stop, decelerate, lane-change) before plateauing."
+      ],
+      "training_stages": [
+        "Stage 1 (High-Level Reasoner Supervision): Train the VLM (lr=2e-5, batch 8, max seq 2048) with maneuver-marginal NLL and textual consistency score supervision (1–10 labels from human annotators and Claude).",
+        "Stage 2 (Low-Level Diffusion Controller): Train the 20-step DDPM waypoint denoiser (lr=1e-4, batch 256) conditioned on belief embeddings c_t and visual evidence Phi(H_t).",
+        "Closed-Loop Deployment: Run asynchronous 2 Hz belief updates and 10 Hz receding-horizon diffusion execution on a single NVIDIA RTX A6000."
+      ],
+      "losses": [
+        "High-level loss L_high = L_man + lambda_score * L_score: L_man minimizes -log(sum_k w_t^k p_M(u_t* | h_t^k, H_t)) against autopilot maneuver labels; L_score applies cross-entropy on 1–10 consistency scores.",
+        "Low-level controller optimizes standard conditional DDPM noise prediction loss over H=8 future ego waypoints."
+      ],
+      "figure": {
+        "path": "assets/decks/drivemind-belief-tracking/fig_4.jpg",
+        "caption": "Fig. 6 — Diversity maintenance: when ESS drops below alpha*K, DriveMind resamples high-weight hypotheses and regenerates near-duplicates (cosine sim > 0.9) to prevent mode collapse."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 Routes)", "Bench2Drive Multi-Ability & Long-Tail", "NAVSIM navtest (Appendix)"],
+      "key_insights": [
+        "Adding belief tracking to the exact same pipeline lifts Bench2Drive DS from 68.50 to 81.37 (+12.87) and SR from 41.36% to 54.09% (+12.73 pts), outperforming ReCogDrive (71.36 DS).",
+        "Biggest gains occur under high ambiguity: Opposite Direction (+20.5 DS), Unsignalized Intersections (+20.0 DS), Give-way (30% -> 70%), Overtaking (57.8% -> 91.1%), and Parking-Crossing Pedestrian (53.2 -> 100.0 DS).",
+        "VLM consistency scoring reaches 93.0% maneuver accuracy (vs. 77.9% uniform, 64.4% random); belief tracking also improves NAVSIM PDMS from 78.2 to 81.0."
+      ],
+      "table": {
+        "caption": "Bench2Drive Closed-Loop, Multi-Ability & Belief Ablations (Tables 1, 4, 5)",
+        "headers": ["Method / Variant", "DS ↑", "SR (%) ↑", "Multi-Ability Mean ↑", "Give-Way / Overtake ↑"],
+        "rows": [
+          ["VAD (ICCV'23)", "42.35", "15.00", "18.07%", "20.0% / 24.4%"],
+          ["DriveTransformer-L (ICLR'25)", "63.46", "35.01", "38.60%", "40.0% / 35.0%"],
+          ["ReCogDrive (ICLR'26)", "71.36", "45.45", "42.03%", "20.0% / 20.0%"],
+          ["DriveMind w/o belief (K=1)", "68.50", "41.36", "36.98%", "30.0% / 57.8%"],
+          ["DriveMind (K=2 hypotheses)", "70.00", "48.00", "—", "—"],
+          ["DriveMind (K=4, Ours)", "81.37", "54.09", "58.17%", "70.0% / 91.1%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/drivemind-belief-tracking/fig_3.jpg",
+        "caption": "Fig. 4 — Qualitative left turn with a crossing cyclist: DriveMind begins with uniform belief across four hypotheses and shifts weight smoothly to cautious deceleration as evidence accumulates."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clean, theoretically motivated adaptation of particle filtering to open-ended natural-language VLM reasoning, eliminating single-frame premature lock-in.",
+        "Demonstrates massive controlled gains (+12.87 DS, +21.2% multi-ability mean) over the identical VLM + diffusion backbone without belief tracking.",
+        "Asynchronous 2 Hz / 10 Hz architecture makes multi-hypothesis VLM reasoning practical within real-time control budgets (57–65 ms shared-GPU mean step time)."
+      ],
+      "limitations": [
+        "Porting DriveMind's belief tracking onto external driving models like SimLingo proved unstable—sensitivity to backbone pretraining and fine-tuning remains unresolved.",
+        "Uses a fixed hypothesis count (K=4), fixed update frequency, and a 4-way maneuver partition rather than adapting K dynamically to scene complexity.",
+        "Signalized-intersection SR actually drops (12.0% -> 4.0%), and NAVSIM PDMS (81.0) remains behind specialized BEV/world-model planners."
+      ],
+      "engineering_verdict": "Compelling inference-time architecture for slow-fast VLA systems: keeping weighted multi-hypothesis beliefs alive across frames beats single-CoT prompting whenever intent is ambiguous.",
+      "discussion_question": "Why did belief tracking destabilize SimLingo when transplanted, and would adaptive hypothesis count K(scene) plus explicit other-agent intent particles fix signalized-intersection conservatism?"
+    }
+  }
+}

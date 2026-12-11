@@ -1,0 +1,111 @@
+{
+  "node_id": "paper/geovldrive",
+  "generated_from": "https://arxiv.org/html/2611.32510",
+  "slides": {
+    "title": {
+      "title": "GeoVLDrive: Geometry-Grounded Vision-Language Reasoning for Autonomous Driving",
+      "subtitle": "Multi-layer 3D geometry injection, directed spatiotemporal latent CoT, and cross-proposal scoring tokens for VLA planning",
+      "guiding_question": "How can a compact 2B vision-language model ground single-pass latent reasoning in 3D scene geometry, future scene evolution, and key-agent motion?",
+      "authors": "JiaHui Huang, Songyan Zhang, Hanbing Li, Hanchao Leng, Kuiyuan Yang, Guang Chen, Hangjun Ye, Chen Lv (Xiaomi Corporation, NTU, University of Missouri)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-24",
+      "visual_tags": ["Mid-Training", "Latent Geometric CoT", "StreamVGGT + Qwen3-VL", "NAVSIM 3DQA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safe driving requires connecting observed 3D scene structure with future scene geometry, key-agent motion, and ego maneuver choices.",
+        "Latent Chain-of-Thought avoids slow autoregressive text decoding while retaining structured intermediate reasoning in one forward pass."
+      ],
+      "prior_limitations": [
+        "Standard VLAs inherit 2D web semantics but struggle with metric 3D localization (zero-shot Qwen3-VL-2B hits just 6.1% 1m position accuracy on NAVSIM 3DQA).",
+        "Existing latent-CoT VLAs (e.g., SGDrive) block cross-group attention between scene, agent, and goal queries, preventing directed causal reasoning.",
+        "Proposal-based planners using independent MLP readouts over max-pooled action states ignore scene context and relative trade-offs across candidate trajectories."
+      ],
+      "key_difference": [
+        "Injects multi-layer frozen StreamVGGT 3D features into Qwen3-VL-2B via gated cross-attention with shared normalized (u,v) 2D spatial alignment.",
+        "Orders three supervised latent CoT groups (2s future geometry -> 4s key-agent motion -> meta action) with directed attention feeding cross-proposal scoring tokens."
+      ],
+      "figure": {
+        "path": "assets/decks/geovldrive/fig_1.jpg",
+        "caption": "Fig. 1 — Framework comparison: standard VLA (a), geometry world-action model (b), observed-geometry VLA (c), vs. GeoVLDrive's 3D spatiotemporal latent CoT (d)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Augment Qwen3-VL-2B with multi-layer gated StreamVGGT 3D features, run a single-pass directed latent CoT (future geometry -> key-agent motion -> meta action), and decode/rank proposals with interacting score tokens.",
+      "inputs": "4 consecutive front-camera frames ([-1.5, -1.0, -0.5, 0]s, single front camera, no LiDAR), driving prompt, and current ego state.",
+      "outputs": "Multi-stage refined 4s ego trajectory proposals with cross-proposal scores, plus 2s future depth maps, 4s key-agent track, and longitudinal/lateral meta actions.",
+      "modules": [
+        "Gated Multi-Layer Geometry Injection: Pairs StreamVGGT layers [4,11,17,23] with Qwen3-VL layers [6,13,20,26] via tanh-gated cross-attention and shared (u,v) sinusoidal alignment.",
+        "Structured Latent CoT (1 Pass): Directed mask lets 4s key-agent motion tokens read 2s future-geometry tokens (32/horizon), and meta-action tokens read both without reverse leakage.",
+        "Residual Future-Geometry Decoder: Predicts residual updates Delta G_k^l onto current StreamVGGT features to decode future depth and confidence maps over 0.5-2.0s.",
+        "Multi-Depth Action Expert: Attends to detached compressed VLM features (64 tokens/depth), geometry features, and latent CoT over S stages to generate R trajectory proposals.",
+        "Scene-Grounded Cross-Proposal Score Tokens: Dedicated score tokens attend to scene context, their paired proposal, and each other to rank alternatives."
+      ],
+      "core_equation": "X'_m = X_m + tanh(g_m) * Attn(LN(X_m), phi_m(G^l), phi_m(G^l));  L = L_traj + sum_{q in {world,agent,meta,cot,score}} lambda_q L_q + L_aux",
+      "figure": {
+        "path": "assets/decks/geovldrive/fig_2.jpg",
+        "caption": "Fig. 2 — GeoVLDrive overview: (a) geometry-grounded VLM + directed latent CoT + action expert, (b) layer-wise gated cross-attention, and (c) shared (u,v) spatial alignment."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Directed Causal Attention Mask: Enforcing Future Geometry -> Key-Agent Motion -> Meta Action achieves 91.8 PDMS vs. 90.8 for bidirectional cross-group attention.",
+        "Gradient-Detached Multi-Depth Expert: Detaching VLM inputs before attention pooling prevents noisy planning gradients from corrupting the geometry-grounded VLM.",
+        "Cross-Proposal Score Interaction: Letting score tokens attend to scene context and across proposals boosts PDMS +1.6 over an iPad-style MLP readout (90.2 -> 90.8 -> 91.8)."
+      ],
+      "training_stages": [
+        "Phase 1 — Spatial Alignment (3 ep, Qwen frozen, lr=1e-4): Aligns StreamVGGT cross-attention on LingoQA + NAVSIM 3DQA (1.28M box-conditioned 3D/motion QA pairs).",
+        "Phase 2 — Spatiotemporal Forecasting (5 ep, Qwen frozen): Supervises 2s residual future depth/confidence and 4s key-agent tracks.",
+        "Phase 3 — Latent Chain Training (10 ep, Qwen lr=5e-5): Jointly trains directed latent CoT states with textual CoT supervision on NAVSIM-WM-CoT (85K train).",
+        "Phase 4 — Joint Action Expert Training (30 ep, Qwen lr=2e-5, Expert lr=1e-4): Trains multi-stage proposal decoder and cross-proposal score tokens on navtrain (no RL)."
+      ],
+      "losses": [
+        "Latent CoT losses: L_world (future depth + confidence + multi-scale gradient), L_agent (CE + SmoothL1 + displacement cosine), L_meta (lon/lat CE), and L_cot (textual AR CE).",
+        "Action expert losses: multi-stage discounted winner-takes-all L1 trajectory loss L_traj, simulated-score BCE loss L_score, plus auxiliary agent/meta losses."
+      ],
+      "figure": {
+        "path": "assets/decks/geovldrive/fig_3.jpg",
+        "caption": "Fig. S1 — NAVSIM 3DQA dataset (1.28M box-conditioned QA pairs across 95K anchor frames) supervising coarse category, metric ground-plane position, 3D dimensions, and motion."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v1 navtest (PDMS, 1C Supervised)", "NAVSIM-v2 navtest (EPDMS, 1C Supervised)", "NAVSIM 3DQA (165K Val Pairs)", "LingoQA (Lingo-Judge)"],
+      "key_insights": [
+        "With 2B VLM, 1 camera, and supervised training only, hits 91.8 PDMS (v1) and 90.9 EPDMS (v2), beating RL LaST-VLA-8B (91.3/87.1) and GeoWorldAD (91.0/90.4).",
+        "On NAVSIM 3DQA, geometry injection + (u,v) alignment lifts overall score 84.6% -> 89.2% (+4.6pp) and 1m position accuracy 66.8% -> 76.7%, with 68.6% LingoQA.",
+        "Ablations confirm each gain: latent CoT + geometry adds +1.7 PDMS (90.1->91.8), directed beats bidirectional (+1.0), and cross-proposal score tokens add +1.6 over MLP."
+      ],
+      "table": {
+        "caption": "NAVSIM-v1/v2 Planning & NAVSIM 3DQA / LingoQA Results (Tables 1, 2, 3 & 5)",
+        "headers": ["Method", "Backbone / Sensors", "NAVSIM-v1 PDMS ↑", "NAVSIM-v2 EPDMS ↑", "3DQA / LingoQA ↑"],
+        "rows": [
+          ["DiffusionDrive", "E2E / 3C+L", "88.1", "84.5", "—"],
+          ["iPad", "E2E / 4C", "91.7", "—", "—"],
+          ["GeoWorldAD", "World Model / 1C", "91.0", "90.4", "—"],
+          ["SGDrive (SFT)", "InternVL3-2B / 1C", "87.4", "—", "—"],
+          ["LaST-VLA (RL)", "InternVL3-8B / 1C", "91.3", "87.1", "—"],
+          ["Qwen3-VL-2B* (Fine-tuned)", "Qwen3-VL-2B / 1C", "90.1 (no CoT/Geo)", "—", "84.6% / 67.0%"],
+          ["GeoVLDrive (Ours, SFT)", "Qwen3-VL-2B / 1C", "91.8", "90.9", "89.2% / 68.6%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/geovldrive/fig_4.jpg",
+        "caption": "Fig. S3 — GeoVLDrive NAVSIM validation rollout: jointly predicts metric 0.5-2.0s future depth maps (compared against GT) alongside a safe 4s ego trajectory."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Shows a compact 2B supervised VLA with single front camera can beat 8B RL-trained VLAs and multi-camera+LiDAR planners on both NAVSIM-v1 (91.8) and NAVSIM-v2 (90.9).",
+        "Single-pass directed latent CoT combines interpretability (future depth, key-agent track, meta action) with fast inference by avoiding autoregressive text rollout.",
+        "NAVSIM 3DQA (1.28M pairs) cleanly isolates and verifies metric 3D grounding gains (+9.9pp position accuracy)."
+      ],
+      "limitations": [
+        "Uses only a single front-facing camera and tracks at most one key agent per scene, omitting surround-view blind spots and multi-agent interactions.",
+        "Future geometry supervision covers only 2s (vs. 4s for agent motion and planning) and relies on recorded-future imitation rather than multimodal world futures.",
+        "Evaluated strictly on NAVSIM non-reactive pseudo-simulation; full reactive closed-loop behavior remains untested."
+      ],
+      "engineering_verdict": "Strong mid-training architecture for compact 2B driving VLAs: multi-layer 3D geometry injection, directed single-pass latent CoT, and cross-proposal scoring tokens deliver SOTA accuracy without RL or slow text CoT.",
+      "discussion_question": "Extending GeoVLDrive from one key agent to multi-agent interactive scenes, how many latent motion slots are needed before single-pass latent CoT saturates a 2B backbone?"
+    }
+  }
+}

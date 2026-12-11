@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/uniad",
+  "generated_from": "https://arxiv.org/html/2212.10156",
+  "slides": {
+    "title": {
+      "title": "Planning-oriented Autonomous Driving (UniAD)",
+      "subtitle": "Full-stack end-to-end driving unifying tracking, mapping, motion, occupancy, and planning via Transformer queries",
+      "guiding_question": "How should perception and prediction modules be designed and connected in one network so every upstream representation directly serves safe planning?",
+      "authors": "Yihan Hu, Jiazhi Yang, Li Chen, Keyu Li, Chonghao Sima, Xizhou Zhu, ..., Hongyang Li (OpenDriveLab, Shanghai AI Lab, SenseTime, Wuhan Univ.)",
+      "venue": "CVPR 2023 (Best Paper)",
+      "date": "2022-12-20",
+      "visual_tags": ["Full-Stack E2E", "Query Interface", "BEVFormer", "nuScenes"]
+    },
+    "motivation": {
+      "why_important": [
+        "Planning is the ultimate objective of autonomous driving, so upstream perception and prediction errors matter primarily through their impact on ego safety.",
+        "Unifying five full-stack driving tasks into one differentiable network enables global scene-level reasoning without losing interpretability."
+      ],
+      "prior_limitations": [
+        "Standalone modular stacks pass hard boxes between isolated models, causing information loss, feature misalignment, and compounding upstream errors.",
+        "Naive multi-task learning (shared backbone with separate heads) lacks task coordination and suffers negative transfer across prediction and planning.",
+        "Tabula-rasa black-box E2E planners skip explicit perception/prediction supervision, sacrificing safety guarantees and interpretability in urban traffic."
+      ],
+      "key_difference": [
+        "Connects TrackFormer, MapFormer, MotionFormer, OccFormer, and Planner sequentially through differentiable Transformer queries instead of hard post-processed boxes.",
+        "Explicitly models ego-agent interaction via a dedicated ego-vehicle query and fuses instance-wise future occupancy directly into collision-avoidance planning."
+      ],
+      "figure": {
+        "path": "assets/decks/uniad/fig_1.jpg",
+        "caption": "Fig. 1 — Design comparison: standalone modular stack (a), naive multi-task learning (b), and planning-oriented full-stack E2E UniAD (c.3)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Encode multi-camera sequences into BEV features and cascade differentiable queries through TrackFormer, MapFormer, MotionFormer, OccFormer, and a collision-aware Planner.",
+      "inputs": "Temporal sequence of 6 surround-view camera images plus a high-level navigation command (turn left, turn right, keep forward).",
+      "outputs": "Joint 3D multi-object tracks, online panoptic road map, multimodal per-agent motion forecasts, future instance occupancy grids, and safe ego waypoints.",
+      "modules": [
+        "BEVFormer Encoder — projects surround-view images with temporal fusion into a 200x200x256 unified BEV feature map B.",
+        "TrackFormer & MapFormer — 6-layer query decoders jointly detecting/tracking agents (plus an ego query) and segmenting lanes, dividers, crossings, and drivable area.",
+        "MotionFormer — 3-layer scene-centric transformer modeling agent-agent, agent-map, and deformable agent-goal BEV interactions for K=6 future modes.",
+        "OccFormer — 5 temporal blocks combining masked pixel-agent cross-attention with matrix-multiplied instance occupancy grids preserving agent IDs.",
+        "Planner — fuses MotionFormer's ego query with command embeddings via BEV attention, then runs Newton's method collision avoidance against OccFormer occupancy."
+      ],
+      "core_equation": "O_A^t = U^t * F_dec^t;   tau* = argmin_tau [ lambda_coord ||tau - tau_hat||_2 + lambda_obs * sum_t D(tau_t, O_hat^t) ]",
+      "figure": {
+        "path": "assets/decks/uniad/fig_2.jpg",
+        "caption": "Fig. 2 — Full UniAD architecture connecting perception (TrackFormer, MapFormer), prediction (MotionFormer, OccFormer), and planning via unified queries."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Shared Bipartite Matching: Tracking query-to-GT assignments propagate unchanged into MotionFormer and OccFormer for consistent end-to-end agent identity.",
+        "Coarse-to-Fine Goal Refinement: MotionFormer uses scene-level and agent-level K-means anchors plus deformable BEV attention around predicted endpoints.",
+        "Training-Time Non-Linear Smoother: Optimizes GT motion targets for jerk and curvature so upstream detection noise never forces physically infeasible forecasts.",
+        "Occupancy-Masked Pixel-Agent Attention: OccFormer restricts each downsampled 1/8 BEV pixel to attend only to the occupying agent before upsampling."
+      ],
+      "training_stages": [
+        "Stage 1 (Perception Pre-Training, 6 epochs): Jointly train BEVFormer, TrackFormer, and MapFormer to establish stable agent and road queries.",
+        "Stage 2 (Full-Stack E2E Training, 20 epochs): Jointly optimize all five modules end-to-end with shared tracking matching and kinematic target smoothing.",
+        "Inference Post-Optimization: Refine the neural planner's waypoints via Newton's method multiple-shooting against merged binary future occupancy maps."
+      ],
+      "losses": [
+        "Multi-task differentiable supervision across 3D tracking, panoptic map segmentation, multimodal motion forecasting, and future instance occupancy.",
+        "Planning L2 imitation loss paired with collision avoidance loss during training and occupancy-based Newton optimization at inference."
+      ],
+      "figure": {
+        "path": "assets/decks/uniad/fig_3.jpg",
+        "caption": "Fig. 5 — Agent-goal interaction module sampling BEV features around each agent's iterative predicted goal endpoint via deformable cross-attention."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Validation (Tracking, Mapping, Motion Forecasting, Occupancy Prediction, Open-Loop Planning)", "Full-Stack Module Coordination Ablations"],
+      "key_insights": [
+        "Cuts nuScenes average planning L2 by 51.2% (1.03 m vs. 2.11 m) and collision rate by 56.3% (0.31% vs. 0.71%) over ST-P3, outperforming LiDAR FF/EO baselines.",
+        "Beats naive multi-task learning (Exp.0) across every downstream metric: -15.2% minADE, +4.9% far IoU, -0.15 m avg L2, and -0.51% avg collision rate.",
+        "Combining both motion forecasting and occupancy prediction is essential—removing either task degrades planning safety compared to the full stack."
+      ],
+      "table": {
+        "caption": "nuScenes Val Planning Comparison & Full-Stack Footprint (Tables 7 & Compute Breakdown)",
+        "headers": ["Method", "Input", "L2 1s/2s/3s (m) ↓", "Avg L2 ↓", "Col 1s/2s/3s (%) ↓", "Avg Col ↓", "FPS"],
+        "rows": [
+          ["FF", "LiDAR", "0.55 / 1.20 / 2.54", "1.43", "0.06 / 0.17 / 1.07", "0.43", "—"],
+          ["EO", "LiDAR", "0.67 / 1.36 / 2.78", "1.60", "0.04 / 0.09 / 0.88", "0.33", "—"],
+          ["ST-P3", "Camera", "1.33 / 2.11 / 2.90", "2.11", "0.23 / 0.62 / 1.27", "0.71", "1.6"],
+          ["UniAD (125M, 1709G)", "Camera", "0.48 / 0.96 / 1.65", "1.03", "0.05 / 0.17 / 0.71", "0.31", "1.8"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/uniad/fig_4.jpg",
+        "caption": "Fig. 3 — Surround-view and BEV qualitative outputs showing consistent tracking, mapping, motion, occupancy, and safe ego yielding."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Seminal proof that planning-oriented differentiable query interfaces outperform both isolated modular stacks and naive multi-task heads.",
+        "Downstream planning can gracefully recover from imperfect upstream tracking boxes because rich query features preserve scene context.",
+        "Delivers full interpretability across five explicit intermediate representations (tracks, map, trajectories, occupancy, attention masks) in one model."
+      ],
+      "limitations": [
+        "Heavy compute footprint (125M params, 1709G FLOPs, 1.8 FPS on A100) driven by dense BEV and future occupancy grids limits real-time deployment.",
+        "Long-tail oversized vehicles (e.g., large trailers) still trigger perception box/heading failures, and unimodal planning lacks explicit mode diversity.",
+        "Evaluated strictly on open-loop nuScenes replay without closed-loop reactive simulation testing."
+      ],
+      "engineering_verdict": "Foundational architectural reference for modular end-to-end driving—its query-chaining philosophy endures, while production teams replace its dense occupancy grids with vectorized or sparse representations for real-time FPS.",
+      "discussion_question": "Which intermediate supervision tasks in UniAD are truly indispensable for closed-loop safety once dense occupancy is replaced by vectorized agent/map queries?"
+    }
+  }
+}

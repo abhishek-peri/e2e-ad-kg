@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/emma",
+  "generated_from": "https://arxiv.org/html/2410.23262",
+  "slides": {
+    "title": {
+      "title": "EMMA: End-to-End Multimodal Model for Autonomous Driving",
+      "subtitle": "Repurposing a pre-trained Gemini VLM into a camera-only driving generalist with plain-text coordinates and Chain-of-Thought reasoning",
+      "guiding_question": "Can a general-purpose multimodal LLM directly map surround-view cameras to trajectories, 3D boxes, and road graphs purely as text without specialized adapters?",
+      "authors": "Jyh-Jing Hwang, Runsheng Xu, Hubert Lin, Wei-Chih Hung, Jingwei Ji, Kristy Choi, Di Huang, Tong He, Paul Covington, Benjamin Sapp, Yin Zhou, James Guo, Dragomir Anguelov, Mingxing Tan (Waymo)",
+      "venue": "Waymo Research / arXiv 2024",
+      "date": "2024-10-30",
+      "visual_tags": ["Mid-Training", "Gemini VLM", "Text-as-Interface", "Generalist"]
+    },
+    "motivation": {
+      "why_important": [
+        "Modular driving stacks rely on brittle hand-designed interfaces between perception, prediction, and planning that struggle in novel long-tail scenes.",
+        "Pre-trained MLLMs offer internet-scale open-world semantics (animals, gestures, construction zones) and explicit Chain-of-Thought reasoning."
+      ],
+      "prior_limitations": [
+        "Specialized E2E planners train on narrow driving logs without broad world knowledge, degrading on rare unseen hazards.",
+        "Prior MLLM-driving hybrids bolt LLMs onto existing modular pipelines rather than making the MLLM a first-class end-to-end predictor.",
+        "Special coordinate tokenizers fragment the shared language vocabulary and limit reuse of pre-trained MLLM representations across tasks."
+      ],
+      "key_difference": [
+        "Represents all non-sensor inputs and outputs (ego history, waypoints, 7D 3D boxes, lane polylines) as plain floating-point text tokens.",
+        "Co-trains a single Gemini 1.0 Nano-1 backbone across planning, CoT rationales, 3D detection, road graph estimation, and scene understanding."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Fine-tune Gemini (or PaLI-X) as a camera-only, HD-map-free driving generalist that generates structured CoT rationales, future ego trajectories, 3D detections, and road graphs as text.",
+      "inputs": "Stitched surround-view camera videos V, plain-text high-level router command T_intent, historical BEV ego waypoints T_ego, and task prompt T_task.",
+      "outputs": "Plain-text 2-decimal-place BEV future ego trajectories, hierarchical CoT rationales (R1-R4), depth-sorted 7D 3D boxes, and lane polyline strings.",
+      "modules": [
+        "Unified MLLM Backbone: Autoregressive Gemini 1.0 Nano-1 (plus PaLI-X validation) processing interleaved video and text without custom perception heads.",
+        "Self-Supervised E2E Planner: Predicts future BEV ego waypoints directly from surround-view cameras, ego history, and router commands without human labels.",
+        "4-Stage Driving CoT Module: Generates R1 scene description, R2 critical-agent BEV coordinates, R3 agent behavior/risk, and R4 12-class meta decision.",
+        "Text-Encoded 3D Perception & Road Graph: Outputs depth-sorted 7D bounding boxes (x,y,z,l,w,h,theta,cls) and curvature-adapted, distance-binned lane polylines.",
+        "Top-K Trajectory Aggregator: Samples up to K=24 trajectories on long-horizon WOMD and picks the medoid with minimum pairwise L2 distance."
+      ],
+      "core_equation": "(O_rationale, O_trajectory) = G(T_intent, T_ego, V),  P(O|T,V) = prod_i P(o_i | o_{<i}, T, V)",
+      "figure": {
+        "path": "assets/decks/emma/fig_1.jpg",
+        "caption": "Fig. 1 — EMMA end-to-end motion planning pipeline: surround-view camera videos, router intent, and historical ego waypoints enter Gemini to generate future ego trajectories."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Automated CoT Pipeline: Off-the-shelf perception/prediction experts locate critical agents, Gemini captions scene/risk rationales, and trajectory heuristics derive 12 meta decisions.",
+        "Order-Invariant CoT Flexibility: Predicting trajectory before rationale gives comparable quality after convergence, permitting early-stopping for time-critical inference.",
+        "Text-Geometry Formatting Tricks: Depth-sorting 3D boxes, dynamic curvature-based ego-origin polyline sampling, padding with invalid tags, and natural punctuation boost lane accuracy up to 10-90%."
+      ],
+      "training_stages": [
+        "Foundation Pre-Training: Initializes from internet-scale pre-trained Gemini 1.0 Nano-1 weights (outperforming random init 0.32m vs. 0.37m on nuScenes).",
+        "Mega-Scale Driving Pre-Training (EMMA+): Trains on 24.37M internal planning scenarios (203k hrs, 355x WOMD), 11.77M detection examples, and 8.30M road-graph examples.",
+        "Generalist Multi-Task Instruction Tuning: Samples task batches proportionally to dataset size across planning, 3D detection, road graph, and blockage VQA."
+      ],
+      "losses": [
+        "Standard autoregressive next-token cross-entropy loss across unified text outputs for trajectories, CoT rationales, 3D boxes, and road polylines.",
+        "Purely self-supervised future ego waypoint targets suffice for core E2E motion planning; perception and CoT tasks use auto-labeled or human-labeled targets."
+      ],
+      "figure": {
+        "path": "assets/decks/emma/fig_2.jpg",
+        "caption": "Fig. 2 — EMMA Generalist prompt-driven interface: switching the text prompt lets one Gemini model emit trajectories, 3D object boxes, or lane polylines."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Open-Loop Planning (3s)", "WOMD-Aligned Internal Planning (5s)", "Waymo Open Dataset (WOD) 3D Detection", "Internal Road Graph & Blockage VQA"],
+      "key_insights": [
+        "EMMA+ hits 0.29m avg L2 on nuScenes (-17.1% vs. BEV-Planner, -12.1% vs. OmniDrive), while EMMA+ w/ CoT beats SOTA by 13.5% at 5s on WOMD.",
+        "CoT reasoning adds +6.7% planning quality on the 24M internal set (meta decision +3.0%, critical objects +1.5%, scene description +0.0% accuracy but adds explainability).",
+        "Generalist 3-task co-training beats specialists across every task (+1.4% planning, +5.5% 3D detection, +2.4% road graph); EMMA+ gains +16.3% vehicle precision on WOD."
+      ],
+      "table": {
+        "caption": "nuScenes & WOMD-Aligned Planning Comparisons (Tables 2 & 3, L2 Error in meters ↓)",
+        "headers": ["Method", "Benchmark", "Supervision / Init", "1s L2 ↓", "3s L2 ↓", "Avg / 5s L2 ↓"],
+        "rows": [
+          ["UniAD", "nuScenes", "Supervised (3D+Map)", "0.42", "0.91", "0.66 (Avg)"],
+          ["OmniDrive", "nuScenes", "Supervised (3D+QA)", "0.14", "0.55", "0.33 (Avg)"],
+          ["BEV-Planner", "nuScenes", "Self-Supervised", "0.16", "0.57", "0.35 (Avg)"],
+          ["EMMA / EMMA+ (Ours)", "nuScenes", "Self-Sup / +24M Data", "0.14 / 0.13", "0.54 / 0.48", "0.32 / 0.29 (Avg)"],
+          ["MotionLM* / Wayformer*", "WOMD-Aligned", "LiDAR+Boxes+HD Map", "0.045 / 0.046", "0.266 / 0.252", "0.696 / 0.628 (5s)"],
+          ["EMMA+ / EMMA+ w/ CoT", "WOMD-Aligned", "Camera-Only + 24M", "0.030 / 0.027", "0.225 / 0.203", "0.610 / 0.543 (5s)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/emma/fig_3.jpg",
+        "caption": "Fig. 5 — Camera-primary 3D object detection on WOD (LET matching): EMMA+ achieves +16.3% relative vehicle precision at matched recall over specialized detectors like BEVFormer."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Proves a pure text-in/text-out MLLM with zero custom perception heads can rival or beat specialized E2E planners and 3D detectors when scaled.",
+        "Demonstrates clear positive transfer from generalist co-training and non-saturating data scaling across 24M real-world driving scenarios.",
+        "Transfers pre-trained world knowledge cleanly to open-set long-tail hazards like squirrels, construction zones, and traffic controllers."
+      ],
+      "limitations": [
+        "Camera-only architecture cannot natively fuse LiDAR or radar, causing 3D detection accuracy to degrade at long range.",
+        "Autoregressive text decoding of coordinates and CoT tokens creates high on-vehicle latency and compute overhead vs. real-time planners.",
+        "Evaluated strictly open-loop; closed-loop evaluation requires expensive, high-fidelity sensor simulation."
+      ],
+      "engineering_verdict": "Landmark generalist VLA foundation best deployed today as an offline auto-labeler, teacher model, or slow semantic reasoner until camera-LiDAR fusion and sub-100 ms decoding mature.",
+      "discussion_question": "Because predicting waypoints before CoT matches CoT-before-waypoints after convergence, does CoT act mainly as an auxiliary training regularizer rather than test-time reasoning?"
+    }
+  }
+}

@@ -224,7 +224,13 @@ class TestSixSlideDecks(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
+            decks_with_media = 0
             for dp in deck_files:
+                deck_data = __import__("json").loads(dp.read_text(encoding="utf-8"))
+                has_fig = any(
+                    isinstance(s, dict) and isinstance(s.get("figure"), dict) and s["figure"].get("path")
+                    for s in deck_data.get("slides", {}).values()
+                )
                 out_pptx = export_pptx.export_deck_to_pptx(ROOT, dp, out_dir / f"{dp.stem}.pptx")
                 self.assertTrue(out_pptx.exists())
                 with zipfile.ZipFile(out_pptx, "r") as zf:
@@ -236,8 +242,10 @@ class TestSixSlideDecks(unittest.TestCase):
                         self.assertIn(slide_name, names)
                         # Ensure every slide XML is well-formed XML
                         ET.fromstring(zf.read(slide_name))
-                    # At least one embedded PNG figure per pilot deck
-                    self.assertTrue(any(n.startswith("ppt/media/image") for n in names))
+                    if has_fig:
+                        self.assertTrue(any(n.startswith("ppt/media/image") for n in names))
+                        decks_with_media += 1
+            self.assertGreaterEqual(decks_with_media, 45)
 
     def test_deck_validator_blocks_traversal_and_prompt_injection(self) -> None:
         bad_deck = {

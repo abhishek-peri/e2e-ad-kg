@@ -1,0 +1,102 @@
+{
+  "node_id": "paper/community-driven-data-paradigm",
+  "generated_from": "https://arxiv.org/html/2610.08825",
+  "slides": {
+    "title": {
+      "title": "Autonomous Driving Research Requires a Community-Driven Data Paradigm",
+      "subtitle": "Transforming 647 fragmented real-world driving datasets into shared community infrastructure for anytime-anywhere autonomy",
+      "guiding_question": "Why have 600+ real-world driving datasets across nearly 50 countries failed to unlock universal geographic generalization, and what data paradigm fixes it?",
+      "authors": "Jinsu Yoo, Zanming Huang, Katie Z Luo, Zheda Mai, Qiyuan Wu, Bharath Hariharan, Mark Campbell, Wei-Lun Chao (BU, Stanford, OSU, Cornell)",
+      "venue": "NeurIPS 2026 (Position Paper)",
+      "date": "2026-09-25",
+      "visual_tags": ["Pre-Training", "Position Paper", "Data Scaling", "Open Ecosystem"]
+    },
+    "motivation": {
+      "why_important": [
+        "Commercial robotaxis expand city by city—Waymo serves 11 US metro areas as of May 2026—out of 12,000+ diverse cities worldwide.",
+        "Academia is uniquely positioned to study commercially unattractive long-tail geographies, adverse weather, and cross-hardware generalization."
+      ],
+      "prior_limitations": [
+        "Literature concentrates heavily on KITTI, nuScenes, and Waymo Open Dataset, spanning only a handful of cities in the US, Germany, and Singapore.",
+        "Despite 647 real-world datasets published across nearly 50 countries (2012–2026), citation usage follows a severe long-tail where hundreds go unused.",
+        "Isolated end-to-end releases suffer broken links, tiny standalone scale, incompatible schemas, and zero feedback loop from model failures to new collection."
+      ],
+      "key_difference": [
+        "Reframes universal autonomy from a pure architecture or centralized industry-scale problem to a coordinated community-infrastructure data paradigm.",
+        "Decouples raw data collection, incremental annotation, and long-term hosting under unified schemas and searchable metadata, complementing industry corpora."
+      ],
+      "figure": {
+        "path": "assets/decks/community-driven-data-paradigm/fig_1.jpg",
+        "caption": "Fig. 2 — Severe long-tail citation distribution: a few canonical benchmarks dominate adoption while hundreds of geographically diverse datasets remain underused."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Replace isolated one-off dataset releases with a persistent community-driven open platform built on four principles: structured discovery, decomposed collection/annotation, shared upkeep, and unified standards.",
+      "inputs": "Distributed raw multi-sensor driving logs from global labs, structured scene/hardware metadata, incremental task annotations, and model failure reports.",
+      "outputs": "Queryable cross-geography dataset catalog, interoperable training/evaluation suites, rolling continual-learning test splits, and targeted data-collection priorities.",
+      "modules": [
+        "Principle #1 — Structural Dataset Organization: Standardizes searchable metadata (location, sensors, weather, scenes, tasks, license) to surface underrepresented gaps and failure hotspots.",
+        "Principle #2 — Decomposed Collection & Annotation: Treats raw sensor uploads and incremental downstream annotations as separate first-class contributions, lowering participation costs.",
+        "Principle #3 — Shared Infrastructure Maintenance: Provides durable hosting, versioning, bug fixes, and community-patched loaders so datasets outlive student graduations and grants.",
+        "Principle #4 — Unified Cross-Dataset Standards: Builds on shared APIs (like 123D, MMDetection3D, OpenPCDet) for common coordinate frames, sensor conventions, and evaluation interfaces."
+      ],
+      "figure": {
+        "path": "assets/decks/community-driven-data-paradigm/fig_4.jpg",
+        "caption": "Fig. 5 — Prevailing isolated dataset lifecycle (left) vs. proposed collaborative community-driven data paradigm with shared infrastructure and failure-driven feedback (right)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Governance & Precedents: Proposes multi-stakeholder steering committees modeled on iNaturalist (citizen science) and the Event Horizon Telescope (140 institutions, 19 countries).",
+        "Licensing & Privacy: Calls for harmonized interoperable default licenses (e.g., CC BY-NC options) plus standardized anonymization covering faces, plates, routes, and residential patterns.",
+        "Contributor Incentives: Replaces publication-only credit with visible community metrics—download counts, usage tracking, ratings, and peer review (following HuggingFace and GitHub).",
+        "Complementary Industry-Academia Loop: Train broadly on large centralized industry corpora (e.g., WOD-E2E, NVIDIA Physical AI) while stress-testing and surfacing failures on global community data."
+      ],
+      "training_stages": [
+        "Multi-Sensor Generalization (Pre-Training): Leverages genuine cross-vehicle sensor suites and mounting diversity across contributors rather than synthetic offline sensor degradation.",
+        "Offline Foundation-Model Auto-Labeling: Uses growing streams of raw unannotated contributor logs as a living testbed for non-real-time, future-aware foundation-model labeling.",
+        "Rolling Continual Learning: Periodically ingests new geographic releases first as held-out OOD test splits and subsequently as continual training data."
+      ],
+      "figure": {
+        "path": "assets/decks/community-driven-data-paradigm/fig_3.jpg",
+        "caption": "Fig. 4 — Community-collected datasets span diverse vehicle form factors, sensor suites, and mounting geometries, providing natural supervision for cross-platform generalization."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["647-Dataset Literature Survey (2012–2026)", "Seeing Through Fog (Northern Europe)", "METEOR (India)", "Long-Tail Object/Weather Probes"],
+      "key_insights": [
+        "Targeted literature survey catalogs 647 independently collected real-world driving datasets spanning nearly 50 countries across all inhabited continents since 2012.",
+        "Zero-shot evaluation of E2E planner Alpamayo 1.5 on Seeing Through Fog and METEOR exposes systematic traffic-light misreads, misprioritized agents, and interaction failures.",
+        "Foundation segmentation model SAM3 misses regionally distinctive emergency vehicles and adverse-weather road surfaces, confirming the underused tail carries high diagnostic signal."
+      ],
+      "table": {
+        "caption": "Four Structural Bottlenecks vs. Proposed Community Paradigm (Secs. 3–5)",
+        "headers": ["Structural Barrier", "Root Paradigm Gap", "Proposed Principle", "Unlocked Research Direction"],
+        "rows": [
+          ["Low dataset visibility", "Scattered PDFs/repos; no metadata schema", "P1: Structural Organization", "Failure-guided targeted collection"],
+          ["Tiny standalone scale", "Monolithic end-to-end release burden", "P2: Decomposed Collect/Label", "Offline foundation auto-labeling"],
+          ["Broken links & bit-rot", "Creator-only post-graduation upkeep", "P3: Shared Infrastructure", "Rolling continual-learning splits"],
+          ["High integration cost", "Disjoint schemas, frames & eval tools", "P4: Unified Standards (123D)", "True multi-sensor generalization"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/community-driven-data-paradigm/fig_2.jpg",
+        "caption": "Fig. 3 — Underused datasets expose SOTA blind spots: Alpamayo 1.5 fails on Northern Europe/India traffic (top) and SAM3 misses regional emergency vehicles and snowy roads (bottom)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Backs its position with hard empirical auditing—647 real-world datasets surveyed plus concrete zero-shot failures of Alpamayo 1.5 and SAM3 on long-tail logs.",
+        "Directly confronts non-technical blockers (governance, licensing compatibility, privacy leakage, academic credit) that normally sink open data initiatives.",
+        "Articulates a pragmatic division of labor: centralized industry fleets drive scale while distributed academic contributors expose global OOD blind spots."
+      ],
+      "limitations": [
+        "Evaluations on Seeing Through Fog and METEOR are qualitative probes rather than standardized large-scale cross-geography quantitative leaderboards.",
+        "Sustained multi-institutional funding and cross-jurisdiction privacy compliance (e.g., GDPR vs. regional laws) remain unresolved operational hurdles.",
+        "Standardizing heterogeneous calibration, synchronization, and HD-map conventions without losing dataset-specific fidelity is technically demanding."
+      ],
+      "engineering_verdict": "Essential ecosystem roadmap for AV teams: cross-geography evaluation on unified community loaders (e.g., 123D) is the cheapest way to detect OOD brittleness before city expansion.",
+      "discussion_question": "Which single incentive mechanism—mandatory multi-geography benchmark tracks at NeurIPS/CVPR or citable dataset-maintenance credits—would fastest break the KITTI/nuScenes/WOD monoculture?"
+    }
+  }
+}

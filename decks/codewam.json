@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/codewam",
+  "generated_from": "https://arxiv.org/html/2611.32483",
+  "slides": {
+    "title": {
+      "title": "CodeWAM: A Code World Action Model for Autonomous Driving",
+      "subtitle": "Combining executable ego-dynamics code with a calibrated visual scene world model for temporally consistent planning",
+      "guiding_question": "How can driving world models evaluate both future scene consequences and physical ego-motion transitions from the current state without retraining?",
+      "authors": "Zhisheng Chen, Jinpeng Wang, Beicheng Lou, Zhengwei Xie, Hao Wu, Rui Qian, Kun Wang, Vivian W. H. Wong (NTU, Tsinghua, USTC, Fudan, UF)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-24",
+      "visual_tags": ["Pre-Training", "Code World Model", "Ego Dynamics", "NAVSIM / NAVHARD"]
+    },
+    "motivation": {
+      "why_important": [
+        "World-model planners must anticipate both how surrounding traffic reacts and how the ego car physically transitions from its current motion.",
+        "Every replanning step starts from an ongoing velocity, acceleration, and yaw state inherited from previously executed decisions."
+      ],
+      "prior_limitations": [
+        "Learned neural scorers evaluate waypoints in isolation, overrating high-reward plans that cause abrupt sway or jerk when executed.",
+        "Differentiating candidate waypoints ignores vehicle tracking dynamics and misses mismatches against the previous plan and motion history.",
+        "Uncalibrated neural consequence predictions exhibit overestimation bias, selecting noisy argmax candidates as candidate pools grow."
+      ],
+      "key_difference": [
+        "Factorizes world modeling: an executable program rolls out ego dynamics analytically while a visual model predicts scene-dependent consequences.",
+        "Links consecutive decisions through a persistent execution context, gating replanning switches with a calibrated utility margin."
+      ],
+      "figure": {
+        "path": "assets/decks/codewam/fig_1.jpg",
+        "caption": "Fig. 1 — Paradigm comparison: predictive video/latent world models (a–c) vs. CodeWAM's joint executable ego-dynamics and learned scene consequence model (d)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Roll out each candidate trajectory through a deterministic tracking-controller program to score temporal execution continuity, then combine it with a LoRA-DINOv2 BEV scene consequence scorer.",
+      "inputs": "Four surround-view camera images, current ego state s_t, recorded motion history h_t, and previous selected plan tau_{t-1} with its start state s_{t-1}.",
+      "outputs": "Selected ego trajectory tau_t^sel (positions and headings over horizon H) plus updated execution context c_{t+1} carried to the next decision step.",
+      "modules": [
+        "Executable Ego-Dynamics Program (P): Simulates closed-loop tracking controller C and vehicle transition f from s_t to produce realizable motion sequence xi_t(tau).",
+        "Execution Consequence Evaluator (R): Compares rolled-out acceleration, jerk, yaw rate, and yaw acceleration against both the aligned previous plan and recorded history.",
+        "BEV Scene World Model (S_theta): DINOv2+LoRA multi-view encoder projects 3D BEV grids and predicted map distance fields, scoring safety/compliance via cross-candidate Transformer attention.",
+        "Calibrated Selector & Local Search: Replaces default policy plan only when scene utility gain exceeds calibrated threshold lambda, then refines via acceleration/yaw-rate local search."
+      ],
+      "core_equation": "F_t(tau; T_t) = [R(P(tau; s_t), c_t), S_theta(tau; o_t, s_t, T_t)],  c_t = (s_t, h_t, tau_{t-1}, s_{t-1})",
+      "figure": {
+        "path": "assets/decks/codewam/fig_2.jpg",
+        "caption": "Fig. 2 — CodeWAM overview: executable ego-dynamics rollouts and learned multi-view BEV scene predictions jointly score candidates under shared execution context."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Analytic Execution Rollout: Zero-training tracking simulation exposes true tracking error, jerk, and yaw transitions hidden in raw waypoint coordinates.",
+        "Dual Continuity Reference: Scores each candidate in [0,1] on cross-plan overlap (rho_cross vs. aligned prior rollout) and history continuity (rho_hist).",
+        "Calibrated Margin Gating: Keeps the default plan unless a candidate beats its learned scene utility by margin lambda tuned on held-out data.",
+        "Local Execution Refinement: Searches speed-scaled, prior-plan-interpolated, and acceleration/yaw-perturbed neighbors, accepting only improvements exceeding lambda_c without hurting continuity."
+      ],
+      "training_stages": [
+        "Joint Visual Initialization: Train shared DINOv2+LoRA encoder, policy, and scene scorer on logged and pose-perturbed states (resampled geometrically from the same images) on 8x H20 GPUs.",
+        "Planner-Induced Data Aggregation: Run two rounds of candidate regeneration and offline simulator scoring over planner-induced and rendered states to match deployment distributions.",
+        "Training-Free Execution Deployment: Attach executable program P and consequence map R at inference with zero retraining (also pluggable into Hydra-MDP and DrivoR)."
+      ],
+      "losses": [
+        "Jointly optimizes policy plan imitation, [0,1]-bounded scene consequence prediction (safety, road compliance, driving quality), and auxiliary BEV and map distance-field losses.",
+        "Executable ego-dynamics simulator P and continuity evaluator R require no learned parameters or gradient updates."
+      ],
+      "figure": {
+        "path": "assets/decks/codewam/fig_3.jpg",
+        "caption": "Fig. 6 — Consecutive 0.5s replanning decisions: CodeWAM maintains compatible speed profiles across updates, whereas Latent-WAM and SimWAM breach the EC threshold."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest", "NAVSIM v2 navtest (corrected)", "NAVHARD Two-Stage", "nuScenes Val (Zero-Shot)"],
+      "key_insights": [
+        "Hits 93.6 PDMS on NAVSIM v1 (+1.9 over iPad 91.7), 92.1 EPDMS on NAVSIM v2 (+2.8 over Latent-WAM), and 50.6 EPDMS on NAVHARD (+15.7 over WorldDrive).",
+        "Transfers zero-shot to nuScenes with 0.64m avg L2 (4 cameras, no fine-tuning), beating supervised UniAD (1.03m), VAD-Base (0.72m), and Drive-WM (0.80m).",
+        "Plugging executable scoring into frozen planners without retraining lifts NAVHARD EPDMS for Hydra-MDP (+2.19) and DrivoR (+2.14) while raising pairwise EC +17.6 pts (40.2% to 57.8%)."
+      ],
+      "table": {
+        "caption": "NAVSIM v1/v2, NAVHARD & Zero-Shot Plug-In Results (Tables 1–3, 6)",
+        "headers": ["Method", "NAVSIM v1 PDMS ↑", "NAVSIM v2 NC / DAC ↑", "NAVHARD EPDMS ↑", "Plug-in Gain"],
+        "rows": [
+          ["TransFuser (C+L)", "84.0", "96.9 / 89.9", "—", "—"],
+          ["DiffusionDrive (C+L)", "88.1", "98.2 / 95.9", "27.5", "—"],
+          ["WoTE (C+L)", "88.3", "97.4 / 88.2", "—", "—"],
+          ["iPad / WorldDrive (MV-C)", "91.7 (iPad)", "—", "34.9 (WorldDrive)", "—"],
+          ["Hydra-MDP (+ Exec.)", "—", "—", "41.16 -> 43.35", "+2.19 (0-train)"],
+          ["DrivoR k=64 (+ Exec.)", "—", "—", "54.56 -> 56.70", "+2.14 (0-train)"],
+          ["CodeWAM (Ours, 4x C)", "93.6", "98.9 / 99.0 (92.1 EPDMS)", "50.6", "Full system"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/codewam/fig_4.jpg",
+        "caption": "Fig. 3 — Qualitative NAVSIM v2 navtest plans: CodeWAM (red) tracks human trajectories (green) cleanly with nonzero frame EPDMS across all four scenes."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly separates known physics (executable ego controller + vehicle dynamics) from uncertain social semantics (learned multi-view scene scorer).",
+        "Training-free execution scoring immediately improves existing candidate-scoring planners (Hydra-MDP, DrivoR) and fixes multi-candidate consistency degradation.",
+        "Calibrated gain gating (lambda) directly mitigates learned-scorer overestimation bias when expanding candidate pools."
+      ],
+      "limitations": [
+        "Consecutive-plan stability is evaluated on logged/two-stage sequences rather than fully interactive closed-loop traffic rollouts.",
+        "Plug-in transfer is validated only on candidate-scoring planners; single-trajectory and search-based planners remain untested.",
+        "Assumes accurate vehicle dynamics and controller parameters matching deployment; model mismatch under wet/icy traction could weaken analytic rollouts."
+      ],
+      "engineering_verdict": "High-value production pattern: never waste neural capacity re-learning ego kinematics when a deterministic vehicle-tracking rollout can verify cross-plan feasibility in microseconds.",
+      "discussion_question": "As candidate pools scale from 64 to thousands, should executable kinematics act as a hard feasibility filter before neural scoring or remain a soft utility term?"
+    }
+  }
+}

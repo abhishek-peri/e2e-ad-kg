@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/agentworld",
+  "generated_from": "https://arxiv.org/html/2611.22880",
+  "slides": {
+    "title": {
+      "title": "Learning Agent-Centric Vision-Language-Action World Models for Autonomous Driving",
+      "subtitle": "Replacing dense pixel future generation with compact, physically grounded discrete agent tokens for VLA reasoning and planning",
+      "guiding_question": "What compact world state should a VLA world model reason over so predictive imagination directly serves multi-agent planning instead of pixel reconstruction?",
+      "authors": "Guoqing Wang, Pin Tang, Xiangxuan Ren, Chao Ma (Shanghai Jiao Tong University)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-11-17",
+      "visual_tags": ["Mid-Training", "Post-Training", "Agent-Centric VLA", "GRPO"]
+    },
+    "motivation": {
+      "why_important": [
+        "Combining MLLM reasoning with world-model future imagination lets driving policies anticipate scene evolution instead of reacting myopically to current frames.",
+        "Practical autonomous driving needs physically grounded, interaction-aware world representations that run efficiently without wasting capacity on background textures."
+      ],
+      "prior_limitations": [
+        "Pixel-level VLA world models (FSDrive, VLA-World) burn huge dense visual token budgets on driving-irrelevant lighting, textures, and background appearance.",
+        "Visual-grounding ablations reveal prior world VLAs barely degrade when images are removed, indicating visual tokens serve image synthesis rather than planning.",
+        "Compact global latents entangle heterogeneous actors and obscure agent-level causality, while text-only world states lack physical 3D geometric grounding."
+      ],
+      "key_difference": [
+        "Instantiates a JEPA-inspired agent-centric latent state using N discrete special tokens (agent_1..agent_N) dynamically grounded to surrounding traffic participants.",
+        "Trains tokens via multimodal routed anchoring (4D VGGT geometry + 2D vision), bipartite geometric grounding, reasoning SFT, and agent-oriented GRPO RL."
+      ],
+      "figure": {
+        "path": "assets/decks/agentworld/fig_1.jpg",
+        "caption": "Fig. 1 — Paradigm comparison: standard VLA, pixel/latent world models, dense pixel VLA world models, and AgentWorld's compact agent-centric world state."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Grounds N special agent tokens in 4D geometry and 2D vision via gated multimodal routing, then autoregressively reasons over those tokens to plan ego trajectories.",
+      "inputs": "Multi-view camera observations, ego status, navigation goal, language prompts, and offline 4D VGGT-style geometric features (training time).",
+      "outputs": "Structured MLLM response containing grounded agent perception slots, concise agent-referencing rationale, high-level driving meta-action, and future ego waypoints.",
+      "modules": [
+        "Discrete Agent Token Slots — Fixed set of N special tokens (agent_1..agent_N) whose MLLM hidden states h_t^i encode each participant's semantics, 3D geometry, motion, and interactions.",
+        "Multimodal Routed Anchoring — Parallel 4D geometry (VGGT) and 2D vision cross-attention branches with independent token-wise sigmoid gates gamma_m^l preventing modality competition.",
+        "Training-Time Physical Grounding Head — Lightweight head predicting class/existence, 3D bounding box, and future agent trajectory via DETR-style Hungarian bipartite matching.",
+        "Structured Reasoning & Action Decoder — Qwen2-VL / Qwen2.5-VL backbone generating compact agent-grounded rationale, meta-action, and waypoints; auxiliary heads dropped at inference."
+      ],
+      "core_equation": "p(tau_{t:t+H} | H_t) = p_pi(tau_{t:t+H} | H_t, S_t^{agent}),   S_t^{agent} = {h_t^1, ..., h_t^N}",
+      "figure": {
+        "path": "assets/decks/agentworld/fig_2.jpg",
+        "caption": "Fig. 3 — AgentWorld overview: multimodal routed anchoring grounds discrete agent tokens in 4D geometry and 2D vision for structured reasoning, trajectory planning, and GRPO."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Independent Gated Modality Routing — Each agent query modulates geometry and vision cross-attention with separate sigmoid gates, adapting per-agent reliance on 3D layout vs. appearance.",
+        "Addressable Agent Interface — Rationale cites specific active agent tokens (e.g., agent_3 crossing ego path) instead of verbose scene dumps, binding decisions to physical actors.",
+        "Zero Inference Overhead from Auxiliary Modules — Final SFT and RL adopt an MLLM-only I/O format; both routed anchoring and physical grounding heads are discarded at inference.",
+        "Verified Causal Token Binding — Mismatched token permutations jump L2 from 0.27m to 0.63m and collisions 9.25x (0.08% -> 0.74%), whereas consistent permutations leave metrics unchanged."
+      ],
+      "training_stages": [
+        "Stage 1 (Physical Grounding SFT) — Trains multimodal routed anchoring and MLLM agent slots with Hungarian-matched 3D detection and trajectory prediction on 4x 80GB A800 GPUs.",
+        "Stage 2 (Reasoning-Oriented SFT) — Autoregressively supervises concise agent-grounded rationales, high-level meta-actions, and ego waypoints, transitioning to MLLM-only inference format.",
+        "Stage 3 (Agent-Oriented RL via GRPO) — Samples multiple structured rollouts per scene and optimizes relative rewards against the SFT reference using the frozen agent head as reward verifier."
+      ],
+      "losses": [
+        "Grounding loss: Hungarian bipartite-matched classification, 3D bounding box, and multi-step future agent trajectory supervision (unmatched slots supervised as no-object).",
+        "Policy objectives: Autoregressive SFT NLL followed by GRPO with composite format, perception, action, trajectory smoothness/imitation, and agent-interaction (clearance/TTC/collision) rewards."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Open-Loop Planning (ST-P3 & UniAD Protocols)", "Bench2Drive Closed-Loop (CARLA)", "nuScenes 3D Detection & Meta-Action F1"],
+      "key_insights": [
+        "Leads Bench2Drive closed-loop with 81.17 Driving Score, 61.36% Success Rate, and 54.39 Comfortness — surpassing AutoVLA (78.84 DS, 57.73% SR) and Orion (77.74 DS).",
+        "Reaches 0.27m L2 / 0.08% Col on nuScenes at 0.31s latency (faster and stronger than VLA-World 0.30m / 0.40s and FSDrive 0.53m / 0.36s).",
+        "Controlled representation ablation under identical backbone/training shows Agent Tokens (0.27m L2, 0.08% Col) decisively beat Global Latents (0.49m, 0.23%) and Structured Text (0.58m, 0.21%)."
+      ],
+      "table": {
+        "caption": "Closed-Loop Bench2Drive (Table 4) & Controlled World-State Representation Ablation on nuScenes (Table 6)",
+        "headers": ["Method / Variant", "Bench2Drive DS ↑", "Bench2Drive SR (%) ↑", "Comfort ↑", "nuScenes L2 (m) ↓", "nuScenes Col (%) ↓"],
+        "rows": [
+          ["UniAD-Base", "45.81", "16.36", "43.58", "—", "—"],
+          ["VAD", "42.35", "15.00", "46.01", "—", "—"],
+          ["Orion", "77.74", "54.62", "17.38", "—", "—"],
+          ["AutoVLA", "78.84", "57.73", "39.33", "—", "—"],
+          ["Global Latent (ctrl. abl.)", "—", "—", "—", "0.49", "0.23"],
+          ["Structured Text (ctrl. abl.)", "—", "—", "—", "0.58", "0.21"],
+          ["AgentWorld (Ours)", "81.17", "61.36", "54.39", "0.27 (0.25*)", "0.08 (0.07*)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/agentworld/fig_4.jpg",
+        "caption": "Fig. 5 — Qualitative comparison vs. VLA-World: AgentWorld aligns discrete agent tokens to key surrounding vehicles and produces safer, more accurate trajectories."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Solves the core waste of pixel-generating VLA world models: structured agent tokens cut latency (0.31s) while boosting both open-loop and closed-loop planning.",
+        "Controlled representation and causal-permutation experiments provide unusually rigorous evidence that the MLLM actually reasons over grounded physical actors.",
+        "Training-time-only 4D VGGT routing and detection heads keep inference clean and purely MLLM-native while also lifting 3D detection (0.318 mAP / 0.416 NDS)."
+      ],
+      "limitations": [
+        "Still relies on explicit 3D bounding-box, future-trajectory, and offline VGGT geometric supervision to ground agent slots rather than emerging purely self-supervised.",
+        "Fixed maximum slot count N saturates on dense scenes and assumes discrete object-centric abstraction covers non-agent hazards (debris, complex road topology).",
+        "0.31s MLLM inference latency still requires distillation or dual-system async execution for 10–20 Hz real-vehicle control loops."
+      ],
+      "engineering_verdict": "High-signal architectural direction for VLA world models: abandon dense pixel imagination and supervise compact, addressable agent tokens that bridge 3D geometry and RL rewards.",
+      "discussion_question": "Can agent-centric discrete tokens be extended to static road semantics (traffic lights, construction zones) and learned self-supervised from multi-view video without 3D box labels?"
+    }
+  }
+}

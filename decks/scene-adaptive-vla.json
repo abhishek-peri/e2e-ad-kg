@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/scene-adaptive-vla",
+  "generated_from": "https://arxiv.org/html/2610.24590",
+  "slides": {
+    "title": {
+      "title": "Scene-Adaptive VLA: Efficient Autonomous Driving via Dynamic Layer Routing",
+      "subtitle": "Budget-conditioned structural layer skipping guided by temporal visual and inter-frame decision deviations",
+      "guiding_question": "Can driving VLAs dynamically skip redundant transformer layers in routine scenes using model-perceived complexity without hurting closed-loop safety or explainability?",
+      "authors": "Yujia Yang, Quan Yuan, Jiawei Fan, Yang Li, Tiange Fu, Xiaoyuan Fu, Guiyang Luo, Jinglin Li (Beijing University of Posts and Telecommunications)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-10-17",
+      "visual_tags": ["Post-Training", "Dynamic Layer Routing", "Efficient VLA", "Bench2Drive"]
+    },
+    "motivation": {
+      "why_important": [
+        "Massive VLA parameter counts strain onboard automotive SoCs, raising real-time latency, energy draw, and battery range loss.",
+        "Driving complexity varies dramatically frame-to-frame; fixed full-model execution wastes substantial compute during routine lane-following."
+      ],
+      "prior_limitations": [
+        "Prior efficient driving VLAs focus on sequential adaptation—shortening CoT (AutoVLA) or filtering vision tokens (DriveMoE)—leaving active parameter redundancy unaddressed.",
+        "Fixed low active-parameter ratios (e.g., 70%) succeed on simple segments but fail completely on complex traffic maneuvers.",
+        "Mapping diverse driving scenes directly to optimal active layer ratios and subsets is implicit and hard to supervise manually."
+      ],
+      "key_difference": [
+        "Quantifies model-perceived scene complexity in a single pass via EMA temporal visual deviation plus cached t-1 vs. t-2 path and speed decision deviations.",
+        "Uses shallow LLM prefix layers and two lightweight MLP schedulers (14M params) to allocate a per-frame compute budget and route sub-layers end-to-end."
+      ],
+      "figure": {
+        "path": "assets/decks/scene-adaptive-vla/fig_1.jpg",
+        "caption": "Fig. 1 — Fixed 70% capacity fails on complex Bench2Drive routes yet nearly preserves performance on routine routes, motivating dynamic routing."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Appends three scene/decision deviation tokens and two routing queries to shallow LLM prefix layers to dynamically allocate compute budgets and skip redundant decoder layers.",
+      "inputs": "Front-camera visual tokens, navigation/speed prompt, waypoint queries, plus 3 scene/decision deviation tokens and 2 routing queries (budget + layer).",
+      "outputs": "Binary layer-routing mask M over the L_sub routable LLM layers, predicted path/speed waypoints, and optional driving VQA/commentary text.",
+      "modules": [
+        "Scene Temporal Deviation Encoder: Maintains EMA global visual state g_hist via multi-head cross-attention and encodes [g^t, c^t, g^t - c^t] into e_s.",
+        "Decision Deviation Encoders: Align cached t-1 and t-2 path/speed waypoints for ego-motion and encode discrepancies via Conv1D + AvgPool + MLP into e_pw, e_sw.",
+        "Prefix Layers & Budget Scheduler: Runs L_pre=4 shallow prefix layers; an MLP reads budget query h_qb midway to pick discrete active ratio b >= b_min.",
+        "Layer Routing Scheduler: Combines sinusoidal budget embedding e_b with routing query q_lr to emit Gumbel-Softmax top-k binary masks bypassing unselected layers."
+      ],
+      "core_equation": "M = GumbelSoftmax_tau(pi_layer)_{top-k},   k = max(0, floor(L_llm * b) - L_pre)",
+      "figure": {
+        "path": "assets/decks/scene-adaptive-vla/fig_2.jpg",
+        "caption": "Fig. 2 — Scene-Adaptive VLA pipeline: complexity characterization tokens feed prefix layers and budget-conditioned layer routing across Stages 1–2."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Single-Pass Predictive Uncertainty: Reusing cached t-1 and t-2 trajectories estimates decision instability without extra forward passes.",
+        "Minimal Overhead Integration: Only 14M auxiliary parameters and 5 extra tokens processed in 4 shallow prefix layers (out of 24 total layers in Qwen2-0.5B).",
+        "Residual Layer Bypass with STE: Gumbel-Softmax top-k with straight-through gradients skips unselected sub-layers cleanly via residual connections.",
+        "Explicit Diversity & Balance Regularization: Prevents layer collapse by encouraging scene-specific masks while matching empirical per-layer usage to target budgets."
+      ],
+      "training_stages": [
+        "Stage 1 (SFT, ~90k steps, 2x 4090): Freeze budget scheduler, sample uniform budgets b ~ U[b_min, 1], train deviation encoders, router, and prefix LoRA (lr=3e-5).",
+        "Stage 2 (GRPO Budget RL, ~40k steps): Freeze router/latter prefix layers; unfreeze budget scheduler & q_b (G=4, lr=1e-5) to optimize driving quality vs. compute parsimony."
+      ],
+      "losses": [
+        "Stage 1: Smooth-L1 path/speed waypoint loss + autoregressive language loss + routing diversity loss (lambda_div=0.05) + layer balance loss (lambda_bal=0.01).",
+        "Stage 2: Clipped GRPO policy objective with reward w_d*tanh(L_full - L_g) - w_b*norm_budget (w_d=1.0, w_b=0.05, w_a=0.3) + Stage-1 parameter anchor loss."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 routes, SimLingo & ORION)", "DriveLM-hard VQA (4,355 samples, SPICE)", "Driving Commentary (4,678 samples, SPICE)", "RTX 4090 Runtime & FLOPs"],
+      "key_insights": [
+        "SimLingo+SA cuts LLM FLOPs by 53.5% (0.59→0.27 TFLOPs, 44.64% avg budget) and latency by 47.9% (410.8→214.0 ms) with only -0.20 DS (84.87) and higher Comfortness (33.7→54.4).",
+        "Generalizes to 7B multi-view ORION: ORION+SA cuts FLOPs by 47.4% (9.07→4.77 TFLOPs) and latency by 45.4% while preserving collision safety (SimLingo+SA collisions even drop 55→52).",
+        "Removing deviation tokens balloons avg budget from 44.64% to 73.59% with worse DS/SR; VQA/Commentary SPICE remains strong (54.91/35.37 @100%, 53.55/35.28 @70%)."
+      ],
+      "table": {
+        "caption": "Bench2Drive Closed-Loop Performance & LLM Compute Overhead (Tables 1 & 2, RTX 4090)",
+        "headers": ["Method", "Avg. Params", "TFLOPs ↓", "Latency (ms) ↓", "DS ↑", "SR (%) ↑"],
+        "rows": [
+          ["AutoVLA (Fast-Think)", "3.00B", "10.52", "1322.85", "78.84", "57.73"],
+          ["DriveMoE (No Lang.)", "3.00B", "3.17", "319.54", "74.22", "48.64"],
+          ["ORION (7B)", "7.00B", "9.07", "5440.70", "77.74", "54.62"],
+          ["ORION+SA (Ours)", "3.68B", "4.77 (-47.4%)", "2971.60 (-45.4%)", "75.88", "50.45"],
+          ["SimLingo (0.5B LLM)", "0.50B", "0.59", "410.79", "85.07", "67.27"],
+          ["SimLingo+SA (Ours)", "0.23B", "0.27 (-53.5%)", "214.01 (-47.9%)", "84.87", "65.45"],
+          ["SimLingo+SA@100%", "0.50B", "0.59", "—", "86.83", "67.27"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/scene-adaptive-vla/fig_3.jpg",
+        "caption": "Fig. 3 — Bench2Drive Route 3 trace: activates ~52% parameters during routine lane-following, scaling up dynamically for a cyclist overtake."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First structural layer-routing VLA framework for E2E driving, cutting compute by ~50% while retaining full language explainability and collision safety.",
+        "Plug-and-play across distinct dense backbones: validated on both 0.5B single-view SimLingo and 7B multi-view ORION.",
+        "Outperforms fixed and random budgets: 44.6% dynamic activation beats 60.0% random activation and sits between 70% and 100% fixed baselines."
+      ],
+      "limitations": [
+        "Route Compliance (RC) failures increase slightly under dynamic routing (SimLingo 13→19; ORION 26→37), accounting for most of the minor SR gap.",
+        "Peak GPU memory stays essentially unchanged (2.03→2.01 GB for SimLingo; 17.83 GB for ORION) because all layer weights remain resident in VRAM.",
+        "Evaluated only on two dense VLAs in CARLA Bench2Drive; combining structural routing with token/CoT compression remains future work."
+      ],
+      "engineering_verdict": "High-impact onboard deployment technique: halves FLOPs and latency on dense driving VLAs without dropping language heads, though VRAM footprint stays fixed.",
+      "discussion_question": "Since layer skipping cuts FLOPs and latency but not peak VRAM, how should structural layer routing pair with quantization or MoE offloading on automotive SoCs?"
+    }
+  }
+}

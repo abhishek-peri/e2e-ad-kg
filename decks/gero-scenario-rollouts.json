@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/gero-scenario-rollouts",
+  "generated_from": "https://arxiv.org/html/2601.11475",
+  "slides": {
+    "title": {
+      "title": "Generative Scenario Rollouts for End-to-End Autonomous Driving",
+      "subtitle": "Plug-and-play language-conditioned latent rollouts and GRPO post-training for Vision-Language-Action planners",
+      "guiding_question": "How can Vision-Language-Action models unlock autoregressive scenario generation and RL feedback to bridge long-horizon closed-loop driving gaps?",
+      "authors": "Rajeev Yasarla, Deepti Hegde, Shizhong Han, Hsin-Pai Cheng, Yunxiao Shi, Meysam Sadeghigooghari, Shweta Mahajan, Apratim Bhattacharyya, Litian Liu, Risheek Garrepalli, Thomas Svantesson, Fatih Porikli, Mohammad Ghavamzadeh, Hong Cai (Qualcomm AI Research)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-01-16",
+      "visual_tags": ["Mid/Post-Training", "VLA Rollouts", "GRPO RL", "Bench2Drive"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLA models promise strong semantic reasoning for long-tail urban driving but currently underutilize their autoregressive generative capacity.",
+        "Binding procedural language reasoning directly to multi-step ego and agent dynamics improves both closed-loop safety and interpretability."
+      ],
+      "prior_limitations": [
+        "Sparse scene-level language annotations rarely specify procedural multi-step maneuvers, leaving VLAs brittle during merging or overtaking.",
+        "Post-hoc instruction-action datasets allow models to shortcut via visual cues, causing language-action misalignment like accelerating at red lights.",
+        "Pure imitation learning over ground-truth waypoints suffers covariate shift and fails to explore safety boundaries in closed-loop rollouts."
+      ],
+      "key_difference": [
+        "Turns any VLA into a latent scenario generator that autoregressively rolls out ego tokens, agent tokens, and action Q&A over T=8 steps.",
+        "Stabilizes long-horizon rollouts with KL token-consistency supervision and refines policies via GRPO using collision, TTC, and language-alignment rewards."
+      ],
+      "figure": {
+        "path": "assets/decks/gero-scenario-rollouts/fig_1.jpg",
+        "caption": "Fig. 1 — Closed-loop (DS, SR) and open-loop (L2) gains across Qwen2.5 and ORION backbones alongside the GeRo scenario rollout pipeline."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Pretrains a VLA to encode ego and surrounding agents into shared latent tokens, then trains language-conditioned autoregressive scenario rollouts refined with safety-and-language GRPO.",
+      "inputs": "4-frame multi-view camera history, ego state (pose, velocity, acceleration), navigation command, scene description, and ego-action questions.",
+      "outputs": "Ego trajectory (VAE generative head, 6 modes), multi-agent future trajectories (3-layer MLP head), and interactive ego-action VQA responses.",
+      "modules": [
+        "Multimodal Backbone: EVA-pretrained ViT vision encoder + text tokenizer + Qwen2.5-3B-VL LLM (plugs into Qwen2.5 or ORION).",
+        "Shared Latent Token Space: LLM projects observations into compact ego token z_t^e and surrounding-agent tokens z_t^(a_i).",
+        "Autoregressive Rollout Generator: Consumes prior latent tokens, scene description, and step-wise ego-action questions to predict next tokens over T=8 steps.",
+        "Generative Planning & Motion Heads: VAE planning head for multimodal ego trajectories and 3-layer MLP head for multi-agent trajectories and boxes."
+      ],
+      "core_equation": "R_g = sum_{d=1..T} [ -Coll(tau_g) + TTC(tau_g) - L_VLA(y_g) ],  L_tc = KL(z_tilde_{t+d} || z_{t+d})",
+      "figure": {
+        "path": "assets/decks/gero-scenario-rollouts/fig_2.jpg",
+        "caption": "Fig. 2 — Two-stage GeRo framework: Stage-1 shared ego/agent latent pretraining followed by Stage-2 language-conditioned scenario rollouts."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Dual-Regime Rollout Consistency: Supervises rollouts with ground-truth trajectories when available and KL alignment to pretrained future VLA tokens otherwise.",
+        "Interactive Ego-Action VQA: Queries step-wise procedural intent during rollouts, keeping textual responses causally coupled to physical trajectory evolution.",
+        "GRPO Safety + Semantic Optimization: Samples G=8 rollouts per scene, computing group-normalized advantages over collision, TTC, and VQA log-likelihood.",
+        "Optional Inference-Time Rollout: Disabled by default for 0.306s/frame speed, or enabled at 0.940s/frame for +3.8 DS on Bench2Drive."
+      ],
+      "training_stages": [
+        "Stage 1 Pretraining (24 epochs, ~7 days on 8x H100): Jointly train planning, multi-agent motion/boxes, and VQA to bind latent dynamics and language.",
+        "Stage 2A Rollout Imitation (20 epochs): Autoregressive rollouts (T=8, stride 1–4 covering 32 frames) under L_roll (KL consistency + plan + motion).",
+        "Stage 2B GRPO RL (4 epochs, ~10 days total Stage 2): Refine policy with G=8 rollouts, batch 256, clip eps=0.1, AdamW lr 2e-4."
+      ],
+      "losses": [
+        "Pretraining L_pre = L_plan (waypoint L1 + collision) + L_mot (focal class + trajectory L1 + 3D box L1) + L_VLA (text CE).",
+        "Rollout L_roll sums KL latent token-consistency L_tc, planning loss, and multi-agent motion loss across T rollout steps.",
+        "GRPO clipped surrogate optimizes group-normalized rewards combining -Collision, +TTC, and -L_VLA language-alignment loss."
+      ],
+      "figure": {
+        "path": "assets/decks/gero-scenario-rollouts/fig_3.jpg",
+        "caption": "Fig. 3 — Autoregressive rollout loop feeding ego/agent tokens, scene description, and step-wise ego-action questions back through the LLM."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 routes, CARLA)", "nuScenes Open-Loop & Zero-Shot", "NAVSIM v1 NavTest (Camera-Only)"],
+      "key_insights": [
+        "On Bench2Drive, GeRo lifts Qwen2.5 by +15.7 DS (63.9 -> 79.6) and +26.2% SR (31.6% -> 57.8%), and lifts ORION to 81.9 DS / 60.1% SR.",
+        "Enabling inference-time rollout raises GeRo (ORION) to 85.7 DS / 63.9% SR (89.9 DS / 71.2% SR with SimLingo geometric controller).",
+        "Demonstrates strong sim-to-real transfer: cuts nuScenes zero-shot L2 by 53.1% (0.96 -> 0.45) and lifts NAVSIM PDMS from 84.9 to 89.7."
+      ],
+      "table": {
+        "caption": "Bench2Drive Closed-Loop, Multi-Ability, and nuScenes Open-Loop Results (Tables 1, 2 & 4)",
+        "headers": ["Method", "B2D DS ↑", "B2D SR (%) ↑", "Multi-Ability ↑", "nuScenes L2 ↓", "nuScenes Coll ↓"],
+        "rows": [
+          ["UniAD-Base", "45.81", "16.36", "14.49", "1.03", "0.31"],
+          ["Qwen2.5-3B (Base)", "63.90", "31.60", "25.60", "0.96", "0.60"],
+          ["ORION (Base)", "77.74", "54.62", "54.72", "0.69", "0.44"],
+          ["GeRo (Qwen2.5)", "79.60", "57.80", "61.98", "0.31", "0.14"],
+          ["GeRo (ORION)", "81.90", "60.10", "66.49", "0.27", "0.12"],
+          ["GeRo (ORION) + Infer. Rollout", "85.70", "63.90", "—", "—", "—"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Genuinely plug-and-play across backbones (Qwen2.5, ORION) and heads (MLP, Diffusion, VAE), lifting all planner variants by +6.5 to +15.7 DS.",
+        "Model-based KL rollout supervision works even without ground-truth future labels (+3.9 DS, +8.5% SR), and GRPO adds +5.2 DS / +7.4% SR.",
+        "Strong cross-skill transfer: training only on emergency braking transfers to 70.15% overtaking accuracy (vs 10.44% for base Qwen)."
+      ],
+      "limitations": [
+        "Models surrounding agents as passive forecasts rather than strategic decision-makers, limiting fidelity under adversarial traffic interactions.",
+        "Heavy training compute (~17 days on 8x H100 GPUs across Stage 1 and Stage 2) with all 3B Qwen2.5 parameters updated.",
+        "Inference-time rollout triples latency (0.306s -> 0.940s/frame), requiring it to be disabled by default for practical deployment."
+      ],
+      "engineering_verdict": "Strong mid-to-post-training recipe for VLA stacks: training with latent scenario rollouts plus GRPO pays major closed-loop dividends even when rollouts are disabled at test time.",
+      "discussion_question": "Can we distill the +3.8 DS gain of test-time autoregressive rollout back into a single-step policy to avoid the 3x inference latency penalty?"
+    }
+  }
+}

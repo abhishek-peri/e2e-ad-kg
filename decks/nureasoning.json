@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/nureasoning",
+  "generated_from": "https://arxiv.org/html/2605.31572",
+  "slides": {
+    "title": {
+      "title": "nuReasoning: A Reasoning-Centric Dataset and Benchmark for Long-Tail Autonomous Driving",
+      "subtitle": "20,000 real-world long-tail driving clips with human-verified Spatial, Decision, and Counterfactual reasoning plus unified planning evaluation",
+      "guiding_question": "Does supervising VLA models with structured spatial, decision, and counterfactual reasoning on real long-tail scenes improve downstream trajectory planning?",
+      "authors": "Zhiyu Huang, Johnson Liu, Rui Song, Tony (Xuewei) Qi, Yiluan Guo, Zewei Zhou, Hanyin Zhang, Mingxuan Gao, Valeria Xu, Jiali Chen, Yun Zhang, Tianhui Cai, Ruining Yang, Yishan Shen, Jiaqi Ma (UCLA, Motional)",
+      "venue": "NeurIPS 2026 (Evaluations & Datasets Track)",
+      "date": "2026-05-29",
+      "visual_tags": ["Dataset & Benchmark", "Long-Tail Reasoning", "20K Real Clips", "nuVLA Baseline"]
+    },
+    "motivation": {
+      "why_important": [
+        "Long-tail urban driving (work zones, vulnerable road users, degraded perception) requires spatial grounding, causal intent inference, and risk reasoning beyond routine imitation.",
+        "Directly linking reasoning supervision to quantitative planning evaluation tests whether language reasoning truly improves driving policies."
+      ],
+      "prior_limitations": [
+        "Classic benchmarks (nuScenes, nuPlan, WOD-E2E) lack structured reasoning annotations, while QA datasets (DriveLM, LingoQA) omit downstream planning evaluation.",
+        "Existing VLA datasets rely largely on routine driving clips and scene descriptions, lacking multi-view metric geometry and counterfactual risk labels.",
+        "General-purpose frontier VLMs (Gemini-3.1-Pro, Cosmos-Reason2-8B) fail metric grounding on long-tail scenes (<3% coordinate hit rate, 0% trajectory Hit@1m)."
+      ],
+      "key_difference": [
+        "Mines 20,000 real-world 20s long-tail clips (105 hours across 4 U.S. cities) with synchronized multi-camera, LiDAR, HD maps, 3D boxes, and 3 reasoning types.",
+        "Provides a unified benchmark evaluating both VLM reasoning (16,437 deterministic test questions) and 5s VLA trajectory planning (nuReasoning Planning Score, NPS)."
+      ],
+      "figure": {
+        "path": "assets/decks/nureasoning/fig_1.jpg",
+        "caption": "Fig. 1 — nuReasoning overview: 20K real-world long-tail 20s clips unifying Spatial, Decision, and Counterfactual reasoning with multimodal planning."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Curates 20K behavior-critical long-tail clips with VLM-assisted, two-stage human-verified Spatial, Decision, and Counterfactual labels, paired with deterministic reasoning evals and the nuVLA flow-matching planner.",
+      "inputs": "Synchronized 10 Hz multi-camera views (8 surround views for nuVLA), LiDAR point clouds, HD vectorized maps, 3D object tracks, traffic lights, and navigation commands.",
+      "outputs": "Structured reasoning answers (Geometry, Motion, Driving, Counterfactual across 16,437 test Qs) and 5s ego planning trajectories evaluated by NPS and ADE.",
+      "modules": [
+        "Behavior-Centric Long-Tail Miner: Gemini 3.1 Pro scores 30s Motional logs (1–10 difficulty); experts confirm 81.72% valid clips and mark decision keyframes.",
+        "Three-Pillar Annotation Pipeline: Gemini 3 Flash + offline 3D perception (1 Hz Spatial, 247K frames) and Gemini 3.1 Pro + two-stage human audit (0.2 Hz Decision/Counterfactual, 57K frames).",
+        "Deterministic Reasoning Benchmark: Scores 16,437 held-out questions via exact choice accuracy, numerical tolerance, coordinate/trajectory hit rates, and L2 error.",
+        "nuVLA Baseline: Qwen3-VL-2B backbone + flow-matching trajectory DiT cross-attending to VLM hidden states; trained with S/D/CF supervision, zero text generated at test time."
+      ],
+      "core_equation": "NPS = s_NC * s_DA * (0.3 s_EP + 0.2 s_Comf + 0.5 s_HL)",
+      "figure": {
+        "path": "assets/decks/nureasoning/fig_2.jpg",
+        "caption": "Fig. 2 — Long-tail mining and human-verified annotation pipeline converting fleet logs into 20s clips (17K train / 2K val / 1K private test)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Behavior-Triggered Curation: Keeps only long-tail scenes where unusual agents or roadwork force actual ego braking, yielding, stopping, or lane changes.",
+        "Two-Stage Human Verification: Pre-correction VLM-human agreement is 84.69% (Decision) and 76.11% (Counterfactual), with independent expert auditing correcting or removing errors.",
+        "Counterfactual Risk Taxonomy: Labels plausible alternative longitudinal/lateral maneuvers as Safe, Suboptimal, or Unsafe under the same scene context.",
+        "Implicit Test-Time Reasoning: Reasoning supervision adds +8.11 NPS with text disabled; test-time text adds 8.5x latency (1712 ms vs 202 ms) without improving NPS."
+      ],
+      "training_stages": [
+        "VQA Subsampling: Converts verified structured labels into >10M QA pairs and subsamples 167K balanced pairs for VLM/VLA fine-tuning.",
+        "VLM Fine-Tuning (8x A100, LoRA, batch 64): Fine-tunes Qwen3-VL-8B, Qwen3.5-4B, and Qwen3.5-9B on nuReasoning multi-frame VQA.",
+        "Joint nuVLA Training (8x A100): Co-trains Qwen3-VL-2B (LoRA, lr 5e-5) with reasoning QA and flow-matching trajectory DiT (lr 1e-4) on 8 surround cameras (t and t-1s)."
+      ],
+      "losses": [
+        "Autoregressive language cross-entropy on Spatial (S), Decision (D), and Counterfactual (CF) VQA pairs supervises the VLM backbone.",
+        "Flow-matching trajectory loss supervises the DiT action head on 5s ground-truth ego trajectories; explicit text decoding is disabled at inference."
+      ],
+      "figure": {
+        "path": "assets/decks/nureasoning/fig_4.jpg",
+        "caption": "Fig. 3 — Annotated clip illustrating metric Spatial relations, structured Decision meta-actions with traces, and Safe/Suboptimal/Unsafe Counterfactual risk labels."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuReasoning VQA Benchmark (16,437 Qs)", "nuReasoning Planning Benchmark (1K Private Test, NPS & ADE)", "Cross-Dataset Transfer (nuReasoning <-> NAVSIM)"],
+      "key_insights": [
+        "Fine-tuning Qwen3-VL-8B on nuReasoning lifts Geometry choice accuracy 41.2% -> 92.0%, Counterfactual accuracy 44.7% -> 81.6%, and Coordinate Hit 0.1% -> 46.3%, beating Gemini-3.1-Pro.",
+        "Adding S+D+CF supervision lifts nuVLA NPS 64.98 -> 73.09 (+8.11) and cuts ADE 19.7% (1.555 m), beating DiffusionDrive (57.86) and AutoVLA (59.05).",
+        "Cross-dataset transfer reveals a sharp long-tail gap: NAVSIM-trained nuVLA drops to 52.63 NPS on nuReasoning (vs 64.98 in-domain), while future-motion Hit@1m stays near 0% for all VLMs."
+      ],
+      "table": {
+        "caption": "nuReasoning 5s Planning Benchmark & Reasoning-Supervision Ablation (Table 4)",
+        "headers": ["Model", "Supervision", "NC ↑", "DA ↑", "HL ↑", "NPS ↑", "ADE (m) ↓"],
+        "rows": [
+          ["Alpamayo-1.5", "Zero-shot", "90.26", "86.13", "33.79", "50.45", "2.925"],
+          ["UniAD", "Planning + BEV", "88.87", "87.62", "48.80", "55.65", "2.054"],
+          ["DiffusionDrive", "Planning", "90.22", "88.25", "51.96", "57.86", "1.930"],
+          ["AutoVLA", "Planning + Dec.", "90.92", "86.48", "49.89", "59.05", "2.063"],
+          ["nuVLA (Planning Only)", "Planning", "94.87", "92.10", "55.22", "64.98", "1.937"],
+          ["nuVLA (S + D + CF)", "Plan + S + D + CF", "96.25", "96.25", "62.18", "73.09", "1.555"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/nureasoning/fig_3.jpg",
+        "caption": "Fig. 4 — nuVLA architecture (Qwen3-VL-2B + flow-matching trajectory DiT) and the four-category deterministic reasoning benchmark."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Major new real-world benchmark in the nuScenes/nuPlan lineage: 20K curated long-tail clips with multi-sensor data, HD maps, and human-verified counterfactual labels.",
+        "Delivers a pivotal empirical finding for VLA engineering: reasoning co-training yields +8.11 NPS even with test-time text generation turned off (8.5x faster).",
+        "Deterministic structured evaluation metrics replace noisy LLM-as-a-judge scoring and expose a glaring unsolved gap in VLM future-motion prediction (Hit@1m ~0%)."
+      ],
+      "limitations": [
+        "Planning evaluation is open-loop with non-reactive log-replayed agents, so reactive interactions and compounding closed-loop errors are not measured.",
+        "Four-city U.S. curated long-tail distribution (heavy in work zones) does not represent everyday global driving; capping work zones drops NPS 73.09 -> 68.12.",
+        "Decision traces are grounded in future trajectories (potential hindsight bias), and counterfactual risk labels reflect human guidelines rather than executed rollouts."
+      ],
+      "engineering_verdict": "High-value mid-training dataset and design insight: use Spatial, Decision, and Counterfactual annotations as representation-shaping co-supervision, then skip slow textual CoT at deployment.",
+      "discussion_question": "Why does disabling test-time textual reasoning match explicit CoT on nuReasoning (70.91 vs 70.23 NPS), and in what closed-loop scenarios would explicit test-time reasoning actually pay off?"
+    }
+  }
+}

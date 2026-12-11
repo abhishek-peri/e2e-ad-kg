@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/geoworldad",
+  "generated_from": "https://arxiv.org/html/2607.17521",
+  "slides": {
+    "title": {
+      "title": "GeoWorldAD: Geometry World Action Model for Autonomous Driving",
+      "subtitle": "Ego-aligned 4D video geometry paired with latent future geometry tokens for safe, progressive planning",
+      "guiding_question": "Can grounding end-to-end planning in ego-aligned 3D present and latent future geometry outperform pixel video world models?",
+      "authors": "Songyan Zhang, Jinyuan Tian, Hanbing Li, Daqi Liu, Hao Chen, Wenhui Huang, Fang Li, Guang Chen, Hangjun Ye, Long Chen, Kuiyuan Yang, Chen Lv (NTU, Xiaomi EV, ZJU)",
+      "venue": "CoRL 2026",
+      "date": "2026-07-20",
+      "visual_tags": ["Pre/Mid-Training", "World Action Model", "EgoStreamVGGT", "NAVSIM v1/v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safe, progressive driving requires both precise 3D spatial constraints and anticipation of how surrounding agents and free space evolve.",
+        "Pure Vision/Video-Action models scale well with transformers but lack explicit geometric grounding for tight collision-progress trade-offs."
+      ],
+      "prior_limitations": [
+        "Fixed-reference 4D models like StreamVGGT misalign point maps with the moving ego frame, hurting collision and drivable-area safety.",
+        "Single-layer geometry planners (DVGT-2) miss complementary fine obstacle boundaries and global scene layout across network depths.",
+        "Pixel-space video world models (Epona, DriveLaW) spend capacity on redundant RGB appearance rather than compact 3D geometric foresight."
+      ],
+      "key_difference": [
+        "Aligns StreamVGGT into ego-camera coordinates with adjacent relative poses (EgoStreamVGGT) and extracts four multi-scale geometry layers.",
+        "Predicts compact latent future geometry tokens via a Q-Former world model supervised by future depth maps, avoiding RGB decoding."
+      ],
+      "figure": {
+        "path": "assets/decks/geoworldad/fig_1.jpg",
+        "caption": "Fig. 1 — Paradigm comparison: modular pipelines, single-layer present geometry, pixel video world models, and GeoWorldAD present-plus-future geometry."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Extracts ego-aligned multi-scale 3D geometry tokens via EgoStreamVGGT, anticipates 2s future geometry latents via a Q-Former world model, and iteratively refines 64 trajectory proposals.",
+      "inputs": "Four consecutive camera frames (video sequence) plus ego status (velocity, steering state, and high-level driving command).",
+      "outputs": "64 scored 4s trajectory proposals (8 waypoints parameterized by x, y, heading theta) with top-scored trajectory selected; auxiliary decoders dropped at inference.",
+      "modules": [
+        "EgoStreamVGGT (Video Geometry): DINOv2 encoder + 24-block frame/global transformer outputting ego-aligned tokens at layers {4, 11, 17, 23}.",
+        "Geometry World Model: Q-Former with 4 geometry-future cross-attention and causal temporal self-attention stages updating K=4 chunks x 64 future tokens.",
+        "Geometry-Oriented Action Model: Refines 64 trajectory queries across 4 present-geometry stages plus 1 zero-initialized future-geometry refinement stage.",
+        "Proposal Scoring Head: Temporal pooling + MLP predicting NAVSIM simulator target score S_gt (NC, DAC, EP, TTC, Comf) for candidate selection."
+      ],
+      "core_equation": "Q_fut = CausalSelfAttn(CrossAttn(Q_fut, [G_t^l; E_ego])),  L = L_traj + L_score + L_recon + L_wm",
+      "figure": {
+        "path": "assets/decks/geoworldad/fig_2.jpg",
+        "caption": "Fig. 2 — GeoWorldAD framework uniting EgoStreamVGGT 4D geometry, Q-Former latent future world model, and 5-stage iterative action decoder."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Ego-Frame Coordinate Alignment: Re-anchors point maps into each timestep's ego camera frame and predicts adjacent relative camera poses.",
+        "Multi-Scale Iterative Refinement: Trajectory queries progressively cross-attend to four geometry depths {4, 11, 17, 23} before a 5th future-token stage.",
+        "Zero-Initialized Residual Integration: Stage-3 zero-initializes the future-geometry output projection so GeoWorldAD smoothly refines GeoAD without destabilizing safety.",
+        "Shared Frozen-Gradient DPT Depth Supervision: Latent future tokens decode 2s future depth maps via the DPT head without updating DPT weights."
+      ],
+      "training_stages": [
+        "Stage 1 (23K steps): Pretrain EgoStreamVGGT from StreamVGGT on OpenScene, nuScenes, ParallelDomain, and RealDriveSim (10:10:1:1 ratio).",
+        "Stage 2 (Parallel): Train geometry world model on OpenScene (47K steps, 2s future depth) and GeoAD present-geometry planner on navtrain (32K steps).",
+        "Stage 3 (64K steps): Jointly fine-tune full GeoWorldAD on NAVSIM navtrain with zero-init future fusion (AdamW, lr 1e-5, batch 64 on 32x H20)."
+      ],
+      "losses": [
+        "L_recon = L_camera + L_depth + L_pmap preserves ego-aligned 4D geometric structure throughout planner optimization.",
+        "L_wm supervises 4 future depth maps with confidence-weighted depth and gradient L1 error plus log-confidence regularization.",
+        "L_traj applies exponentially weighted min-over-64 L1 waypoint loss across all 5 stages, paired with BCE proposal scoring loss L_score."
+      ],
+      "figure": {
+        "path": "assets/decks/geoworldad/fig_3.jpg",
+        "caption": "Fig. 3 — Comparison of geometry aggregation strategies: progressive 4-scale iterative refinement (89.3 PDMS) beats single-step 24-layer or single-layer loops."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest (Camera-Only)", "NAVSIM v2 navtest (EPDMS)", "Video Depth (OpenScene, nuScenes, KITTI)"],
+      "key_insights": [
+        "Reaches 91.0 PDMS on NAVSIM v1 (best perception-free method) and 90.4 EPDMS on NAVSIM v2, beating DVGT-2 (+0.8) and EponaV2 (+1.5).",
+        "Adding latent future geometry to GeoAD boosts ego progress by +3.3 (v1) and +2.8 (v2) while lifting NC to 99.0 and EPDMS by +2.8.",
+        "Ego-frame alignment alone lifts present-geometry planning from 84.8 (StreamVGGT) to 87.3 PDMS, and joint 4D supervision raises it to 89.3."
+      ],
+      "table": {
+        "caption": "NAVSIM v1 (PDMS) and NAVSIM v2 (EPDMS) Closed-Loop Benchmarks (Tables 1–3)",
+        "headers": ["Method", "Aux. Sup.", "v1 NC ↑", "v1 EP ↑", "v1 PDMS ↑", "v2 EPDMS ↑"],
+        "rows": [
+          ["DiffusionDrive (C&L)", "Map & Box", "98.2", "82.2", "88.1", "84.5"],
+          ["DriveVLA-W0 (C)", "Future States", "98.7", "83.3", "90.2", "86.1"],
+          ["EponaV2 (C)", "Future States", "98.6", "84.8", "90.4", "88.9"],
+          ["DVGT-2 (C)", "Dense Geo.", "98.7", "84.3", "90.3", "89.6"],
+          ["GeoAD (Present Only)", "Dense Geo.", "98.9", "82.6", "89.3", "87.6"],
+          ["GeoWorldAD (Ours)", "Dense + Fut. Geo.", "99.0", "85.9", "91.0", "90.4"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/geoworldad/fig_4.jpg",
+        "caption": "Fig. 4 — 4D reconstruction visual comparison showing EgoStreamVGGT eliminates drift and cuts OpenScene depth Abs Rel from 0.236 to 0.141."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clearly isolates why coordinate alignment matters: ego-aligned geometry tokens prevent frame-drift collapse and unlock strong camera-only safety (99.0 NC).",
+        "Latent future geometry tokens deliver +2.8 EPDMS primarily by reducing overly conservative ego progress without paying pixel-video decoding costs.",
+        "Auxiliary 4D reconstruction and future depth heads are discarded at inference, keeping deployment focused on compact geometric tokens."
+      ],
+      "limitations": [
+        "Trajectory planner still processes fixed 4-frame clips rather than leveraging KV-cached continuous streaming inference.",
+        "Relies on 32x H20 GPUs across a three-stage training pipeline totaling 166K optimization steps and multi-dataset depth labels.",
+        "Evaluated only on NAVSIM pseudo-closed-loop benchmarks without fully reactive multi-agent CARLA/Bench2Drive stress tests."
+      ],
+      "engineering_verdict": "Compelling blueprint for camera-only mid-training: ego-aligned 4D foundation features plus compact future-depth latents beat pixel video world models on both safety and progress.",
+      "discussion_question": "How much additional gain comes from integrating KV-cached streaming memory into the planner versus predicting longer-horizon (>2s) multi-modal future geometry?"
+    }
+  }
+}

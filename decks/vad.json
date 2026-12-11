@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/vad",
+  "generated_from": "https://arxiv.org/html/2303.12077",
+  "slides": {
+    "title": {
+      "title": "VAD: Vectorized Scene Representation for Efficient Autonomous Driving",
+      "subtitle": "Fully vectorized end-to-end driving with instance-level safety constraints running 2.5x–9.3x faster than UniAD",
+      "guiding_question": "Can replacing dense rasterized occupancy and cost maps with fully vectorized agent and map instances improve both planning safety and inference speed?",
+      "authors": "Bo Jiang, Shaoyu Chen, Qing Xu, Bencheng Liao, Jiajie Chen, Helong Zhou, Qian Zhang, Wenyu Liu, Chang Huang, Xinggang Wang (HUST, Horizon Robotics)",
+      "venue": "ICCV 2023",
+      "date": "2023-03-21",
+      "visual_tags": ["Mid-Training", "Vectorized E2E", "Real-Time 16.8 FPS", "nuScenes & CARLA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safe real-world E2E autonomous driving requires both structured instance-level scene understanding and low-latency inference.",
+        "Vectorized road polylines and agent motion vectors naturally encode lane directions, drivable boundaries, and dynamic collision constraints."
+      ],
+      "prior_limitations": [
+        "Dense rasterized BEV representations (occupancy grids, flow maps, semantic/cost maps in ST-P3 and UniAD) are computationally heavy (1.6–1.8 FPS).",
+        "Rasterized grids discard explicit instance-level geometric structure such as directional lane topology and per-agent safety margins.",
+        "Hand-designed test-time post-processing and cost-map optimization rules add latency and hurt generalization across complex scenarios."
+      ],
+      "key_difference": [
+        "Replaces dense occupancy and rasterized maps with compact vectorized map polylines and multimodal agent motion vectors learned via Transformer queries.",
+        "Applies three differentiable instance-level vectorized planning constraints strictly during training, eliminating test-time post-processing completely."
+      ],
+      "figure": {
+        "path": "assets/decks/vad/fig_1.jpg",
+        "caption": "Fig. 1 — Dense rasterized scene representations (a) versus VAD's compact, fully vectorized agent-motion and map representation (b)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Project multi-view cameras into BEV features, decode vectorized map polylines and agent trajectories via queries, and train an ego-query MLP planner under three geometric safety losses.",
+      "inputs": "2-second history of 6 surround-view camera images plus a high-level navigation command (turn left, turn right, go straight); ego status deactivated in main open-loop eval.",
+      "outputs": "Vectorized map polylines (100x20 points), multimodal agent future trajectories, and a 3-second ego planning trajectory with zero post-processing.",
+      "modules": [
+        "Image Backbone & BEV Encoder — ResNet-50 + BEVFormer-style encoder generating 200x200 (VAD-Base) or 100x100 (VAD-Tiny) BEV queries over 60m x 30m.",
+        "Vectorized Map Module — 100x20 map queries (MapTR-style) predicting lane dividers, road boundaries, and pedestrian crossings as ordered point vectors.",
+        "Vectorized Agent Motion Module — 300 agent queries performing agent-agent and agent-map attention to forecast multimodal trajectories with confidence scores.",
+        "Hierarchical Ego Query Interaction — ego query attends sequentially to agent queries (dynamic) then map queries (static) with relative position encodings.",
+        "Lightweight MLP Planning Head — fuses updated ego queries and driving command to emit 3s waypoints in just 3.4 ms (5.7% of VAD-Tiny runtime)."
+      ],
+      "core_equation": "L = w1*L_map + w2*L_mot + w3*L_col(delta_X=1.5m, delta_Y=3.0m) + w4*L_bd(1.0m) + w5*L_dir + w6*L_imi",
+      "figure": {
+        "path": "assets/decks/vad/fig_2.jpg",
+        "caption": "Fig. 2 — Overall VAD architecture: BEV encoding, vectorized map and agent motion learning, ego-agent/ego-map query interaction, and MLP planning."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Anisotropic Ego-Agent Collision Loss: Penalizes predicted ego waypoints entering lateral (1.5 m) or longitudinal (3.0 m) safety buffers around confident agent trajectories.",
+        "Ego-Boundary Overstepping Loss: Computes waypoint-to-boundary polyline distance and pushes planned trajectories inward whenever distance falls below 1.0 m.",
+        "Ego-Lane Directional Loss: Minimizes the angular difference between sequential ego displacement vectors and the nearest lane divider direction within 2.0 m.",
+        "Dual Implicit + Explicit Guidance: Query cross-attention provides implicit scene context while vectorized constraints enforce explicit geometric safety during training."
+      ],
+      "training_stages": [
+        "Single-Stage End-to-End Training: Train backbone, BEV encoder, map, motion, and planning modules jointly for 60 epochs (8x RTX 3090, AdamW, lr 2e-4, cosine schedule).",
+        "Model Scaling Variants: VAD-Base uses 1280x720 input, 200x200 BEV, 6 layers (4.5 FPS); VAD-Tiny uses 640x360, 100x100 BEV, 3 layers (16.8 FPS).",
+        "Closed-Loop CARLA Adaptation: Adds sparse goal location embedding plus a cropped front-view ResNet-50 traffic-light classification branch."
+      ],
+      "losses": [
+        "Vectorized scene learning: Manhattan point regression + focal loss for map polylines; L1 + minFDE representative trajectory + focal loss for agent motion.",
+        "Planning supervision: L1 imitation loss against GT ego trajectory plus three instance-level vectorized safety constraints (L_col, L_bd, L_dir)."
+      ],
+      "figure": {
+        "path": "assets/decks/vad/fig_3.jpg",
+        "caption": "Fig. 3 — Three training-time vectorized planning constraints: anisotropic ego-agent collision, ego-boundary overstepping, and ego-lane direction alignment."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Validation Open-Loop Planning (without ego status)", "CARLA Closed-Loop Town05 Short & Town05 Long", "Module-Wise Latency Profiling (RTX 3090)"],
+      "key_insights": [
+        "VAD-Base cuts nuScenes avg L2 by 30.1% (0.72 vs. 1.03 m) and collision by 29.0% (0.22% vs. 0.31%) over UniAD at 2.5x speed (4.5 FPS).",
+        "VAD-Tiny runs at 16.8 FPS (59.5 ms total, 3.4 ms planning; 9.3x faster than UniAD); vectorized mapping cuts collision vs. rasterized ablations (0.22% vs. 0.39%).",
+        "Leads vision-only closed-loop CARLA Town05 Short (64.29 DS / 87.26 RC, +9.15 DS over ST-P3) and reaches 30.31 DS / 75.20 RC on Town05 Long."
+      ],
+      "table": {
+        "caption": "nuScenes Open-Loop (w/o Ego Status) & CARLA Closed-Loop Comparison (Tables 1 & 4)",
+        "headers": ["Method", "nuScenes Avg L2 ↓", "nuScenes Avg Col ↓", "Latency / FPS ↑", "Town05 Short DS ↑", "Town05 Long DS ↑"],
+        "rows": [
+          ["ST-P3 (Camera)", "2.11 m", "0.71%", "628.3 ms / 1.6", "55.14", "11.45"],
+          ["UniAD (Camera)", "1.03 m", "0.31%", "555.6 ms / 1.8", "—", "—"],
+          ["TransFuser (LiDAR)", "—", "—", "—", "54.52", "33.15"],
+          ["VAD-Tiny (Camera)", "0.78 m", "0.38%", "59.5 ms / 16.8", "—", "—"],
+          ["VAD-Base (Camera)", "0.72 m", "0.22%", "224.3 ms / 4.5", "64.29", "30.31"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Establishes the clean vectorized E2E blueprint adopted across subsequent planners (VADv2, DiffusionDrive, RAD) with 2.5x–9.3x speedups over dense-grid stacks.",
+        "Deactivates ego-status inputs in main open-loop comparisons to avoid shortcut learning while transparently reporting ego-status reference scores.",
+        "Zero test-time post-processing: all geometric safety priors are baked into training losses, keeping planning head latency down to 3.4 ms."
+      ],
+      "limitations": [
+        "Single-mode MLP planning head still regresses one deterministic trajectory per command, remaining vulnerable to multi-modal averaging.",
+        "Ego-agent collision constraint uses only each surrounding agent's top-1 highest-confidence mode rather than full multimodal future distributions.",
+        "Core open-loop architecture lacks explicit lane-graph topology, speed-limit, and road-sign modeling (traffic lights require a separate CARLA branch)."
+      ],
+      "engineering_verdict": "Milestone efficiency upgrade over UniAD: vectorized map/agent queries plus differentiable geometric constraints form the default real-time backbone for modern E2E driving.",
+      "discussion_question": "How much additional closed-loop safety can we gain by extending VAD's collision constraint from top-1 agent modes to probability-weighted multimodal agent futures?"
+    }
+  }
+}

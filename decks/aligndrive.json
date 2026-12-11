@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/aligndrive",
+  "generated_from": "https://arxiv.org/html/2601.01762",
+  "slides": {
+    "title": {
+      "title": "AlignDrive: Aligned Lateral-Longitudinal Planning for End-to-End Autonomous Driving",
+      "subtitle": "Cascaded path-conditioned 1D longitudinal displacement planning paired with collision-aware virtual agent augmentation",
+      "guiding_question": "Does conditioning 1D longitudinal speed planning directly on the predicted lateral drive path fix interactive collision failures of parallel E2E planners?",
+      "authors": "Yanhao Wu, Haoyang Zhang, Fei He, Rui Wu, Yanhu Shan, Congpei Qiu, Liang Gao, Wei Ke, Tong Zhang (XJTU, Horizon Robotics, UCAS)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-01-05",
+      "visual_tags": ["Mid-Training", "Cascaded Planning", "1D Longitudinal", "Bench2Drive SOTA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Decoupling spatial lateral paths from temporal longitudinal trajectories eases steering, yet safe merging and braking critically depend on coupling speed to agents along the path.",
+        "Rare interactive edge cases (sudden cut-ins, cross-traffic, jaywalking pedestrians) are severely underrepresented in standard driving logs."
+      ],
+      "prior_limitations": [
+        "Parallel lateral-longitudinal planners (HiP-AD, TF++) decode path and speed/trajectory queries independently, producing accurate paths paired with unsafe, collision-prone speeds.",
+        "Predicting full 2D temporal waypoints forces longitudinal heads to waste capacity re-encoding static geometry instead of dynamic agent interactions.",
+        "Image-level or contrastive augmentations (Pluto) only affect perception indirectly; entangled 2D waypoints cannot cleanly absorb synthetic braking labels."
+      ],
+      "key_difference": [
+        "Replaces parallel heads with a cascaded anchor-regression architecture that predicts the lateral drive path first, then regresses 1D displacements along it.",
+        "Introduces planning-oriented data augmentation inserting virtual agents along the GT path and analytically rescaling 1D displacement labels to enforce collision avoidance."
+      ],
+      "figure": {
+        "path": "assets/decks/aligndrive/fig_1.jpg",
+        "caption": "Fig. 1 — (a) Spatial drive path vs. temporal trajectory vs. 1D longitudinal displacements; (b) Parallel planning fails to brake for cut-ins, while cascaded AlignDrive couples speed to the path."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Predicts multi-modal spatial drive paths via sparse query refinement, augments detected agents with virtual hazards, and regresses 1D longitudinal displacements interpolated along each path.",
+      "inputs": "Multi-view RGB camera features, historical top-k queries, and clustered anchors for agents, map polylines, lateral drive paths, and longitudinal displacements.",
+      "outputs": "N_d candidate lateral drive paths and M 1D longitudinal displacement sequences per path with confidence scores, selected hierarchically and tracked by PID controllers.",
+      "modules": [
+        "Drive Path Predictor (L blocks) — Refines agent, map, and drive-path queries via temporal top-k cross-attention, inter-task attention, and multi-view deformable image sampling.",
+        "Planning-Oriented Data Augmentation — Probabilistically swaps the lowest-confidence detected agent for a virtual agent on the GT path and rescales GT 1D displacements for safe clearance.",
+        "Corner-Based Agent Encoder — Converts each agent's box and future motion into 4-corner trajectories C_a (T+1 steps x 8 coords) fused with Fourier and category embeddings.",
+        "Longitudinal Planning Module (K blocks) — Samples 2D path reference points P_l at anchor displacements, cross-attends to path, per-step agents, and map, applies causal self-attention, and regresses 1D offsets."
+      ],
+      "core_equation": "P_l = Interp(Y_hat_d, A_l^{0:T}),   Y_hat_l = A_l^{0:T} + MLP(Q_l^{0:T} + MLP_ref(P_l))",
+      "figure": {
+        "path": "assets/decks/aligndrive/fig_2.jpg",
+        "caption": "Fig. 2 — AlignDrive architecture: Drive Path Predictor feeds structured path/map/agent features through Planning-Oriented Data Augmentation into the path-conditioned Longitudinal Planner."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "1D Displacement Reduction — Fixing lateral geometry via path interpolation strips redundant 2D degrees of freedom, focusing longitudinal attention squarely on dynamic interactions.",
+        "Dual-Regime Virtual Agent Insertion — Inserts either distant safe agents (unchanged GT) or close threatening agents (uniformly scaling GT displacements by beta = D_safe / D_orig, d_safe=3.0m) with prob alpha=0.1.",
+        "Time-Aligned Agent Cross-Attention — At each future step t, longitudinal queries attend specifically to corner-encoded agent features E_a^t at matching timestep t, plus causal temporal self-attention.",
+        "Synergy with 1D Augmentation — Augmentation boosts 1D displacement planning nearly 2x more (+3.25 DS, +6.37% SR) than 2D waypoint planning (+1.69 DS, +3.47% SR)."
+      ],
+      "training_stages": [
+        "Anchor Clustering — Clusters training ground truth into bounding-box anchors (agents), polyline anchors (maps, drive paths), and 1D longitudinal displacement profile anchors.",
+        "End-to-End Joint Training — Trains Drive Path Predictor and Longitudinal Planner jointly on Bench2Drive (alpha=0.1, 3s horizon) or nuScenes (alpha=0.05) with planning-oriented augmentation.",
+        "Hierarchical Inference — Selects top drive path and longitudinal displacement sequence by confidence scores S_d and S_l, then tracks steering and speed via PID controllers."
+      ],
+      "losses": [
+        "Winner-takes-all planning supervision: supervises the anchor with minimum L2 distance to ground truth for both drive path (L_drivepath) and 1D displacement (L_plan).",
+        "Multi-task total loss: weighted sum of L_map, L_det, L_motion, L_drivepath, L_plan, and L_aux following SparseDrive."
+      ],
+      "figure": {
+        "path": "assets/decks/aligndrive/fig_4.jpg",
+        "caption": "Fig. 3 — (a) Virtual agent insertion leaves distant agents unchanged while shortening GT displacements for threatening ones; (b) 4-corner agent trajectory and path-interpolated longitudinal encoding."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 Routes, CARLA)", "Fail2Drive Generalization Benchmark (RGB-Only)", "nuScenes Open-Loop Planning"],
+      "key_insights": [
+        "Sets Bench2Drive SOTA at 89.07 DS, 73.18% SR, and 212.07 Efficiency (vs. HiP-AD 86.77 DS / 69.09% SR), lifting Merging ability from 50.00% to 75.00%.",
+        "Halves interactive collision rate in ablation from 22.7% (parallel baseline) to 16.3% (path-conditioned 1D displacement) to 11.4% (+ planning-oriented augmentation).",
+        "Leads RGB-only generalization on Fail2Drive (71.4 DS, 62.0% SR, 66.4 HM vs. HiP-AD 61.5 HM) and runs faster in AlignDrive-Small (124.5ms, 87.45 DS vs. HiP-AD 138.9ms)."
+      ],
+      "table": {
+        "caption": "Bench2Drive SOTA Comparison (Table 1) & Component Ablation (Table 5)",
+        "headers": ["Method / Variant", "Driving Score ↑", "Success Rate (%) ↑", "Efficiency ↑", "Collision Rate (%) ↓"],
+        "rows": [
+          ["SparseDrive (Think2Drive)", "44.54", "16.71", "170.21", "—"],
+          ["Hydra-NeXt (Think2Drive)", "73.86", "50.00", "197.76", "—"],
+          ["SimLingo (PDM-Lite)", "86.02", "67.27", "259.23", "—"],
+          ["HiP-AD (Parallel SOTA)", "86.77", "69.09", "203.12", "—"],
+          ["Abl. A: Parallel Baseline", "83.21", "63.18", "—", "22.7"],
+          ["Abl. C: +Path Cond. +1D Disp.", "85.82", "66.81", "—", "16.3"],
+          ["AlignDrive (Full, +Aug.)", "89.07", "73.18", "212.07", "11.4"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/aligndrive/fig_3.jpg",
+        "caption": "Fig. 6 — Qualitative cross-traffic interaction: parallel baseline (left) collides with the green vehicle, whereas AlignDrive's path-aligned 1D displacements brake safely."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Strong physical inductive bias: factoring lateral path selection before 1D longitudinal reasoning yields massive gains in merging (+25 pts) and unseen Fail2Drive generalization.",
+        "Planning-oriented virtual agent augmentation directly teaches causal braking behavior without needing expensive simulator rollouts or extra cameras.",
+        "Lightweight and practical: AlignDrive-Small (83.7M params, 124.5 ms on RTX 3090) beats HiP-AD on both speed and accuracy using pure RGB cameras."
+      ],
+      "limitations": [
+        "Comfort score is lower (16.86 vs. SimLingo 33.67) because decisive braking in aggressive cut-ins and pedestrian crossings induces higher jerk.",
+        "Virtual agent augmentation keeps lateral paths fixed and only rescales longitudinal speed, so it cannot synthesize evasive lateral swerves or lane changes.",
+        "Cascaded architecture propagates upstream lateral path errors into longitudinal planning, and still depends on PID tracking controllers."
+      ],
+      "engineering_verdict": "Immediately adoptable mid-training planner design for production E2E stacks—cascading 1D path-aligned longitudinal heads with programmatic hazard augmentation delivers high safety per FLOP.",
+      "discussion_question": "How should AlignDrive's virtual hazard augmentation be extended so the planner learns when to execute a safe lateral swerve instead of always braking along a fixed drive path?"
+    }
+  }
+}

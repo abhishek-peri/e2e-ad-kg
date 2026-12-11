@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/flowr2a",
+  "generated_from": "https://arxiv.org/html/2606.24231",
+  "slides": {
+    "title": {
+      "title": "FlowR2A: Learning Reward-to-Action Distribution for Multimodal Driving Planning",
+      "subtitle": "Reframing dense simulator rewards from discriminative scoring targets into generative conditions for a flow-matching action decoder",
+      "guiding_question": "How can multimodal driving planners unify dense multi-metric simulator reward supervision with continuous generative trajectory proposal modeling?",
+      "authors": "Xirui Li, Zhe Liu, Xiaoqing Ye, Wenhua Han, Yifeng Pan, Junyu Han, Hengshuang Zhao (HKU, Changan Automobile, Wuhan University)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-06-23",
+      "visual_tags": ["Mid/Post-Training", "Flow Matching", "Reward-Conditioned", "NAVSIM v1 & v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Multimodal E2E driving must generate diverse, kinematically feasible trajectories that simultaneously respect hard safety rules and soft progress goals.",
+        "Unifying dense simulator feedback with continuous generation avoids both discrete vocabulary rigidity and sparse imitation pathologies."
+      ],
+      "prior_limitations": [
+        "Scoring-based planners (VADv2, Hydra-MDP) enjoy dense reward supervision p(r|a) across 8192 trajectories but cannot adapt geometry beyond a fixed vocabulary.",
+        "Anchor-based generators (DiffusionDrive, iPad) refine trajectories continuously yet supervise only the closest anchor to a single GT trajectory, leaving many proposals degenerate.",
+        "Naive high-reward generative conditioning pushes samples across binary safety boundaries or overfits exact scalar rewards as trajectory IDs."
+      ],
+      "key_difference": [
+        "Inverts scoring into conditional generation p(a|r): trains a rectified flow-matching decoder over all 8192 simulated (action, reward) pairs per scene.",
+        "Replaces binary safety labels with per-timestep TTC/ego-area arrays and adds Gaussian noise (sigma=0.05) to continuous rewards, enabling CFG + zero-shot anchored sampling."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Train a rectified-flow x-prediction action decoder conditioned via AdaLN on fine-grained per-timestep simulator rewards across an 8192-trajectory vocabulary, then sample via CFG and zero-shot anchoring.",
+      "inputs": "Stitched 3-camera front view + 4-frame rasterized BEV LiDAR (TransFuser ResNet-34), ego state, command, noisy trajectory z_t, and fine-grained reward vector R.",
+      "outputs": "Diverse, feasible continuous 4s trajectory proposals (60 by default) ranked by a lightweight 2-layer transformer Mode Selector.",
+      "modules": [
+        "Perception Encoder (TransFuser ResNet-34): Extracts scene context and agent tokens with auxiliary detection, BEV segmentation, and IL anchor head.",
+        "Fine-Grained Reward Encoder: Embeds per-timestep TTC-time and ego-area arrays plus 7 scalar submetrics (NC, DDC, TLC, EP, LK, HC, PDMS) with random null-token dropout.",
+        "Flow-Based Action Decoder: 4 transformer blocks with trajectory self-attention, scene/agent cross-attention, and AdaLN modulation from (r_c, t), using x-prediction.",
+        "Controllable Inference Engine: 20-step Euler ODE with classifier-free guidance (w_g=5) and zero-shot anchored sampling from IL trajectory at t_init in [0.5, 0.9].",
+        "Mode Selector: 2-layer transformer predicting NAVSIM subscores to pick the best high-progress proposal from the already-safe candidate pool."
+      ],
+      "core_equation": "v_g = v_theta(z_t, t, r_null) + w_g * (v_theta(z_t, t, r_high) - v_theta(z_t, t, r_null));  z_init = t_init * x_anchor + (1 - t_init) * eps",
+      "figure": {
+        "path": "assets/decks/flowr2a/fig_1.jpg",
+        "caption": "Fig. 2 — FlowR2A architecture and training pipeline: dense simulated (action, reward) pairs condition an AdaLN flow-matching decoder via per-reward embeddings."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Per-Timestep Hard Constraints: Replacing binary TTC/DAC with per-timestep TTC-time and ego-area arrays boosts single-proposal TTC from 88.8 to 94.9 (+6.1).",
+        "Continuous Reward Noise Augmentation: Adding Gaussian noise (sigma=0.05) to EP/PDMS acts as label smoothing, preventing high-reward inference collapse (PDMS 84.8 -> 89.4).",
+        "Zero-Shot Controllable Sampling: Uniformly sampling target r_high in [0.9, 1.0] and t_init in [0.5, 0.9] produces diverse, high-safety candidates without retraining on fixed anchors."
+      ],
+      "training_stages": [
+        "Offline Reward Labeling: Simulates all 8192 nuPlan-clustered trajectories per navtrain scene in NAVSIM to build dense (a, r) training pairs.",
+        "Stage 1 (100 Epochs, 4x H20): Trains end-to-end (AdamW lr=3e-4, batch 64) sampling (a, r) inversely to score density with perception and selector losses.",
+        "Stage 2 (Selector Calibration, 2 Epochs): Freezes encoder/decoder and fine-tunes Mode Selector on online decoder proposals mixed with random vocabulary samples."
+      ],
+      "losses": [
+        "Stage 1 loss: L_dec + w_perc L_perc + w_sel L_sel, where L_dec is velocity-matching MSE via x-prediction v_theta = (x_theta - z_t)/(1-t).",
+        "Perception auxiliary losses supervise 3D agent detection, BEV semantic segmentation, and IL anchor regression; selector uses multi-head subscore loss L_sel."
+      ],
+      "figure": {
+        "path": "assets/decks/flowr2a/fig_2.jpg",
+        "caption": "Fig. 3 — FlowR2A inference pipeline: CFG with high-reward conditioning denoises noisy anchors into feasible multimodal proposals ranked by the mode selector."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v1 navtest (PDMS, ResNet-34)", "NAVSIM-v2 navtest (EPDMS, ResNet-34)", "Proposal Quality, Diversity & Worst-Case Analysis"],
+      "key_insights": [
+        "Sets SOTA on NAVSIM-v1 (92.8 PDMS, +1.1 over iPad) and NAVSIM-v2 (88.9 EPDMS, +2.9 over V2-99 DriveSuprim) using a lightweight ResNet-34 backbone.",
+        "Transforms proposal pool quality: mean proposal PDMS is 89.4 +/- 7.4 vs. iPad 77.9 (+11.5) and DiffusionDrive 60.3 (+29.1); worst-case proposal jumps from 7.5/20.2 to 69.3.",
+        "Just 4 proposals (91.8 PDMS) already surpass 64-proposal iPad (91.5), and 1 single proposal hits 90.0 PDMS with saturated safety (NC 98.6, TTC 95.3)."
+      ],
+      "table": {
+        "caption": "NAVSIM-v1, NAVSIM-v2 & Proposal Quality Comparison (ResNet-34, Tables 1, 2, 3 & 4)",
+        "headers": ["Method", "#Props", "NAVSIM-v1 PDMS ↑", "NAVSIM-v2 EPDMS ↑", "Mean Prop. PDMS ↑", "Worst Prop. PDMS ↑"],
+        "rows": [
+          ["Hydra-MDP (ResNet-34)", "8192", "86.5", "81.4 (++)", "—", "—"],
+          ["DiffusionDrive", "20", "88.1", "—", "60.3 +/- 33.1", "7.5"],
+          ["DiffusionDriveV2", "800", "91.2", "—", "—", "0.4"],
+          ["iPad", "64", "91.7", "—", "77.9 +/- 22.4", "20.2"],
+          ["DriveSuprim (V2-99)", "8192", "89.9 (R34)", "86.0", "—", "—"],
+          ["FlowR2A (1 Proposal)", "1", "90.0", "—", "89.4 +/- 7.4 (64p)", "69.3 (64p)"],
+          ["FlowR2A (Ours, 60 Props)", "60", "92.8", "88.9", "89.4 +/- 7.4 (64p)", "69.3 (64p)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/flowr2a/fig_3.jpg",
+        "caption": "Fig. 6 — BEV proposal quality comparison (red=0 to green=1 PDMS): DiffusionDrive and iPad emit scattered unsafe trajectories, whereas FlowR2A concentrates proposals in the feasible manifold."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly unifies dense multi-metric simulator supervision (Hydra-MDP) with continuous generative planning (DiffusionDrive) in one flow-matching decoder.",
+        "Absorbs hard safety constraints directly into the generative distribution, raising worst-case proposal PDMS to 69.3 with zero unsafe diversity waste.",
+        "Exposes continuous test-time knobs (target score r_high, CFG scale, anchor adherence t_init) for controllable conservative-vs.-assertive driving."
+      ],
+      "limitations": [
+        "Mode selector scores frames independently without temporal consistency, lowering NAVSIM-v2 Extended Comfort (EC) to 65.2.",
+        "Default 20-step ODE + 60 proposals takes 91.3 ms total latency (cut to 44.1-53.2 ms at 10 steps for 92.0-92.2 PDMS).",
+        "Training requires pre-simulating all 8192 vocabulary trajectories per scene in a rule-based simulator."
+      ],
+      "engineering_verdict": "Compelling next-generation mid/post-training planner: learning p(a|r) yields dramatically safer candidate distributions than imitation diffusion—add temporal selector smoothing and 10-step distillation for real-time deployment.",
+      "discussion_question": "If FlowR2A already encodes hard safety rules into p(a|r) such that a single proposal achieves 90.0 PDMS, can few-step consistency distillation eliminate the mode selector overhead altogether?"
+    }
+  }
+}

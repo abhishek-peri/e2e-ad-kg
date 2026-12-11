@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/last-vla",
+  "generated_from": "https://arxiv.org/html/2603.01928",
+  "slides": {
+    "title": {
+      "title": "LaST-VLA: Thinking in Latent Spatio-Temporal Space for Vision-Language-Action in Autonomous Driving",
+      "subtitle": "Physically grounded continuous latent CoT distilled from VGGT 3D geometry and Cosmos video dynamics",
+      "guiding_question": "How can VLA planners reason in continuous latent space with explicit 3D geometric and dynamic constraints instead of slow, hallucination-prone textual CoT?",
+      "authors": "Yuechen Luo, Fang Li, Shaoqing Xu, Yang Ji, Zehan Zhang, Bing Wang, Yuannan Shen, Jianwei Cui, Long Chen, Guang Chen, Hangjun Ye, Zhi-Xin Yang, Fuxi Wen (Tsinghua Univ., Xiaomi EV, Univ. of Macau)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-03-02",
+      "visual_tags": ["Mid/Post-Training", "Latent Spatio-Temporal CoT", "VGGT + Cosmos", "GRPO"]
+    },
+    "motivation": {
+      "why_important": [
+        "Explicit step-by-step reasoning helps VLAs handle long-tail scenes, yet natural language is a lossy, high-latency medium for 3D motion planning.",
+        "Continuous latent thinking eliminates verbose token generation, provided latent thoughts remain anchored to real physical geometry and dynamics."
+      ],
+      "prior_limitations": [
+        "Explicit textual CoT creates semantic-perceptual decoupling, causing models to follow hallucinated language priors over visual evidence with high latency.",
+        "Unsupervised latent CoT operates as a physics-agnostic black box, suffering optimization oscillations and unstable convergence during RL.",
+        "Pixel-level reconstruction world models (future RGB or dense depth) waste capacity on redundant textures unrelated to planning."
+      ],
+      "key_difference": [
+        "Partitions continuous VLM hidden states into decoupled geometric (H^geo) and dynamic (H^dyn) latent CoT tokens distilled from VGGT and Cosmos.",
+        "Enforces visual bottleneck masking in Stage-1 SFT so action tokens must reason through physical latents, then refines planning with GRPO."
+      ],
+      "figure": {
+        "path": "assets/decks/last-vla/fig_1.jpg",
+        "caption": "Fig. 1 — VLA paradigm evolution: Direct VLA vs. slow textual CoT vs. unstable unsupervised latent CoT vs. LaST-VLA physically supervised latent CoT."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Autoregressively generates continuous geometric (12 tokens) and multi-scale dynamic (3x12 tokens) latent thoughts aligned to VGGT and Cosmos teachers, then decodes trajectories refined via GRPO.",
+      "inputs": "Front-view camera image I_t plus text prompt containing navigation command, ego state (velocity, acceleration), and historical trajectory.",
+      "outputs": "Autoregressively generated textual trajectory waypoints conditioned on continuous latent spatio-temporal reasoning tokens H = {H^dyn, H^geo}.",
+      "modules": [
+        "VLM Backbone (InternVL3-2B / 8B): Encodes multimodal inputs and autoregressively emits continuous latent CoT hidden states H = {H^dyn, H^geo}.",
+        "Geometry Adapter (Phi_geo): Fuses H^geo (12 tokens) with randomly masked visual embeddings to align with frozen VGGT layer-23 3D features.",
+        "Dynamics Adapter (Phi_dyn): Fuses H^dyn (3x12 short/mid/long-term tokens) with masked visual embeddings to align with frozen Cosmos world model features.",
+        "Structured Causal Mask & GRPO Refiner: Blocks raw-image shortcuts during alignment, then optimizes trajectories with PDMS, format, and goal rewards."
+      ],
+      "core_equation": "P_theta(a_t | Q_t) = P(H^dyn, H^geo | Q_t) * P(a_t | H^dyn, H^geo, Q_t),  L_total = l_act L_CE + l_WM L_WM + l_3D L_3D",
+      "figure": {
+        "path": "assets/decks/last-vla/fig_2.jpg",
+        "caption": "Fig. 2 — LaST-VLA architecture with VGGT/Cosmos feature distillation adapters, progressive 2-stage SFT with causal masking, and GRPO refinement."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Dual-Feature Physical Distillation: Replaces pixel reconstruction with MSE alignment against frozen VGGT 3D features and multi-horizon Cosmos world-model latents.",
+        "Random Visual Masking in Adapters: Masks raw patch embeddings fed into adapters so they cannot shortcut alignment without using latent CoT tokens.",
+        "Structured Causal Masking (+2.0 PDMS): Mutually isolates 3D and WM latents and blocks action tokens from attending directly to raw images in Phase I.",
+        "Decoupled SFT-to-RL Schedule: Learns physical thinking first, unlocks full visual-plus-latent planning in Phase II, then freezes adapters for GRPO."
+      ],
+      "training_stages": [
+        "SFT Phase I (Physics-Aware Alignment, 2 epochs on navtrain-hard-24k): High alignment weights (l_WM=l_3D=1.0, l_act=0.01) with visual bottleneck mask.",
+        "SFT Phase II (Latent-Grounded Planning, 2 epochs on full navtrain): Invert weights (l_act=1.0, l_WM=l_3D=0.01) and allow action attention to images + H.",
+        "RL Post-Training (GRPO, 2 epochs on navtrain-hard-24k): Freeze adapters; optimize policy with clipped group-relative advantages and KL regularization."
+      ],
+      "losses": [
+        "MSE feature distillation L_WM = ||p^dyn - F_Cosmos||^2 and L_3D = ||p^geo - F_VGGT||^2 combined with action cross-entropy L_CE.",
+        "GRPO composite reward R = l_traj R_traj (normalized PDMS) + l_fmt R_fmt (format adherence) + l_goal R_goal (tiered endpoint L1 accuracy)."
+      ],
+      "figure": {
+        "path": "assets/decks/last-vla/fig_3.jpg",
+        "caption": "Fig. 3 — Dynamics Adapter (Cosmos alignment) and Geometry Adapter (VGGT alignment) using randomly masked visual embeddings during training."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 (PDMS)", "NAVSIM v2 (EPDMS)", "SURDS (3D Spatial Reasoning)", "NuDynamics (Motion State)", "nuScenes Open-Loop"],
+      "key_insights": [
+        "LaST-VLA-8B reaches 91.3 PDMS on NAVSIM v1 and 87.1 EPDMS on NAVSIM v2; compact LaST-VLA-2B hits 91.1 PDMS and 86.8 EPDMS.",
+        "Physical latent supervision beats textual CoT (+4.1 PDMS: 91.3 vs 87.2) and unsupervised latent CoT (+1.5 PDMS: 91.3 vs 89.8) while stabilizing RL.",
+        "Boosts SURDS 3D spatial reasoning to 84.29% (+7.68% over InternVL3-8B) and NuDynamics motion accuracy to 81.19% (+7.22% over baseline)."
+      ],
+      "table": {
+        "caption": "NAVSIM v1/v2 Planning & Reasoning-Mode Ablations (Tables 1, 2 & 5)",
+        "headers": ["Method", "Reasoning", "v1 NC ↑", "v1 DAC ↑", "v1 EP ↑", "v1 PDMS ↑", "v2 EPDMS ↑"],
+        "rows": [
+          ["DiffusionDrive (C&L)", "None", "98.2", "96.2", "82.2", "88.1", "84.5"],
+          ["DriveVLA-W0-7B (C)", "World Model", "98.7", "99.1", "83.3", "90.2", "86.1"],
+          ["InternVL3-8B (RL)", "Textual CoT", "98.3", "94.0", "83.0", "87.2", "—"],
+          ["LaST-VLA-8B (w/o sup.)", "Unsup. Latent", "98.6", "96.8", "84.6", "89.8", "—"],
+          ["LaST-VLA-2B (RL)", "Phys. Latent", "98.6", "97.7", "86.5", "91.1", "86.8"],
+          ["LaST-VLA-8B (RL)", "Phys. Latent", "98.7", "97.9", "86.8", "91.3", "87.1"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/last-vla/fig_4.jpg",
+        "caption": "Fig. 4 — RL training curves showing physically supervised latent CoT (red) eliminates the severe PDMS oscillations of unsupervised latent CoT (orange)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Directly solves both textual CoT hallucination/latency and unsupervised latent CoT collapse via frozen 3D (VGGT) and video world-model (Cosmos) distillation.",
+        "Remarkably parameter-efficient at scale: the 2B variant (91.1 PDMS, 86.8 EPDMS) nearly matches the 8B model and beats prior 7B baselines.",
+        "Structured causal masking is a clean, high-leverage training trick (+2.0 PDMS) that prevents visual shortcutting during representation alignment."
+      ],
+      "limitations": [
+        "Relies solely on a single front-view camera, causing failure cases whenever planned turns extend beyond the front camera field of view.",
+        "Autoregressively predicts waypoints as discrete textual tokens rather than a continuous multi-modal diffusion or flow trajectory head.",
+        "Does not report end-to-end wall-clock inference FPS/latency on edge hardware or fully reactive multi-agent closed-loop simulator scores."
+      ],
+      "engineering_verdict": "High-value mid/post-training pattern for VLAs: distill 3D geometry and world-model features into a compact latent CoT bottleneck before GRPO rather than generating long text chains.",
+      "discussion_question": "How would LaST-VLA's latent spatio-temporal CoT perform if extended to surround-view cameras and paired with a continuous diffusion/flow action decoder?"
+    }
+  }
+}

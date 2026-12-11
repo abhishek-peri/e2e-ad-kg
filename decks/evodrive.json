@@ -1,0 +1,98 @@
+{
+  "node_id": "paper/evodrive",
+  "generated_from": "https://arxiv.org/html/2606.03678",
+  "slides": {
+    "title": {
+      "title": "EvoDrive: Pareto Evolution for Safety-Critical Autonomous Driving via Self-Improving LLM Agents",
+      "subtitle": "Simulator-grounded multi-objective agentic evolution that expands the attack-realism Pareto frontier across driving generators",
+      "guiding_question": "How can LLM agents automatically evolve adversarial driving scenario generators without collapsing realism or exhausting closed-loop simulation budgets?",
+      "authors": "Tong Nie, Yuewen Mei, Yihong Tang, Junlin He, Jie Deng, Jian Sun, Wei Ma (PolyU, Tongji University, McGill, Mila)",
+      "venue": "CoRL 2026",
+      "date": "2026-06-02",
+      "visual_tags": ["Post-Training", "Pareto Evolution", "LLM Actor-Critic", "MetaDrive & CARLA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Closed-loop safety validation and robust RL post-training require rare, safety-critical scenarios that expose real ego policy failures.",
+        "Useful adversarial generation is inherently multi-objective: maximizing failure exposure (adversariality) while strictly preserving physical and traffic realism."
+      ],
+      "prior_limitations": [
+        "Handcrafted scalar weights, rule filters, and fixed priors restrict scenario discovery to human-anticipated failure patterns.",
+        "Existing LLM scenario methods run as static single-step generators without iterative simulator-grounded evolution.",
+        "Unconstrained open-ended coding agents collapse multi-objective tension into single-scalar reward hacking (e.g., overlapping vehicles) and waste rollout budgets."
+      ],
+      "key_difference": [
+        "Evolves typed, auditable generator programs through a 6-role LLM actor-critic-repair cascade gated by a deterministic 6-check simulator validator.",
+        "Maintains a non-dominated attack-realism Pareto archive paired with a self-evolving world evaluator that routes and audits candidates before rollout."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Iteratively evolve reusable adversarial generator programs via memory-driven LLM actor-critic edits, calibrated world-evaluator routing, and closed-loop Pareto archiving.",
+      "inputs": "Fixed ego policy pi_e, scenario seed pool S, parent generator family interface I_b, evolutionary memory cards, and frontier search target eta_t.",
+      "outputs": "Non-dominated Pareto archive of compiled simulator-admissible adversarial generators with auditable edit lineage and verified safety-critical scenarios.",
+      "modules": [
+        "Typed Evolvable Generator State p_t: Encodes bounded parameters theta_t, operator graph G_t, scene-conditioned policy rho_t, mechanism modules H_t, constraints, and lineage.",
+        "6-Role LLM Actor-Critic Cascade: Program actor proposes local edit delta_t; structural, attack, realism, and isolation critics review and trigger repair agent before simulation.",
+        "Deterministic Validator V & Compiler Omega: Enforces schema, parent lineage, interface bounds, isolation, safety, and compilation into map/dynamics-constrained simulator operators.",
+        "Self-Evolving World Evaluator W_phi: Predicts (Attack, Realism, Uncertainty) to route candidates (select, reject, audit) and updates itself via a deterministic judge.",
+        "Pareto Archive & Memory Curator: Tracks non-dominated (A(c), R(c)) trade-offs via hypervolume gates and compresses outcomes into causal failure/success memory cards."
+      ],
+      "core_equation": "p_t -> local edit delta_t (Actor/Critics/Repair) -> V(c_t) -> Omega_b -> W_phi routing -> Simulator M -> Pareto Archive P_t"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Mechanism-Level Evolution: Agents predominantly edit operator graphs, actor-selection rules, and timing/realism guards rather than mere scalar hyperparameter tuning.",
+        "Audit-Calibrated Routing: World evaluator forces real rollouts on high-uncertainty candidates to catch false rejects and self-evolves snapshots under distribution shift.",
+        "Multi-Gate Pareto Acceptance: Retains candidates via hypervolume densification, local high-realism/high-attack frontier pushes, and bounded parent trade-off pushes."
+      ],
+      "training_stages": [
+        "MetaDrive Evolution Protocol: Evolves 8 generator families over 240 evolution scenes (IDM + RL ego policies), freezes up to 3 descendants, evaluates on 100 held-out scenes.",
+        "SafeBench CARLA Evolution: Runs 4 evolution rounds across AdvSim, AT, ChatScene, and Human generators measuring Attack = CR*(1-OS) and Adversarial Realism Score (ARS).",
+        "Downstream RL Post-Training: Fine-tunes SAC driving policies on original vs. EvoDrive-evolved ChatScene/ADV-BMT scenarios to test robustness gains."
+      ],
+      "losses": [
+        "Multi-objective Pareto dominance over F(c) = (A(c), R(c)): no scalar collapse; optimizes hypervolume gain PF-Area@3 with respect to a fixed reference point.",
+        "Post-evolution naturalistic validation checks motion JSD, interaction JSD, and out-of-support (OOS) rate against maneuver-matched Waymo references."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["MetaDrive (8 Generator Families, 500 Scenes)", "CARLA SafeBench (4 Generators)", "Waymo Naturalistic Realism Validation", "Downstream SAC Policy Fine-Tuning"],
+      "key_insights": [
+        "Expands PF-Area@3 across all 8 MetaDrive families (ADV-BMT +18.7%, SEAL +15.9%, AT +14.9%) while cutting naturalistic motion JSD (0.073->0.067) and OOS rate (7.4%->6.0%).",
+        "On CARLA SafeBench, boosts ChatScene Attack +28.9% (0.394->0.507) and ARS +19.51pp (0.729->0.924); AdvSim Attack +47.2% and AT Attack +67.5%.",
+        "Evolving W_t cuts rollouts for 90% HV by 15% (1.00 top-decile recall); SAC trained on evolved ChatScene cuts collisions 0.163 to 0.106 (OS 0.854->0.884)."
+      ],
+      "table": {
+        "caption": "MetaDrive & CARLA SafeBench Evolution + ADV-BMT Ablation (Tables 1, 3, 4)",
+        "headers": ["Benchmark / Generator", "Metric Focus", "Parent / Baseline", "w/ EvoDrive", "Gain / PF-Area@3 ↑"],
+        "rows": [
+          ["MetaDrive: ADV-BMT", "Attack ↑ / RP ↓", "0.260 / 2.27%", "0.295 / 1.77%", "+13.5% Atk / +18.7% HV"],
+          ["MetaDrive: CAT", "Attack ↑ / RP ↓", "0.345 / 10.66%", "0.330 / 3.85%", "-6.81pp RP / +7.4% HV"],
+          ["CARLA: ChatScene", "Attack ↑ / ARS ↑", "0.394 / 0.729", "0.507 / 0.924", "+28.9% Atk / +19.51pp ARS"],
+          ["CARLA: AdvSim (AS)", "Attack ↑ / ARS ↑", "0.260 / 0.544", "0.382 / 0.615", "+47.2% Atk / +7.02pp ARS"],
+          ["Ablation: Non-LLM Pareto", "ADV-BMT (RL)", "PF-Area@3: 10.6%", "Full: 31.0%", "FI/10: 2.2 -> 4.7"],
+          ["Ablation: w/o Critic / Mem", "ADV-BMT (RL)", "26.8% / 19.1% HV", "Full: 31.0%", "RP: 2.63% -> 1.78%"],
+          ["Downstream SAC (CARLA)", "Ego CR ↓ / OS ↑", "0.163 / 0.854", "0.106 / 0.884", "-35% Ego Collisions"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/evodrive/fig_1.jpg",
+        "caption": "Fig. 3 — CARLA SafeBench qualitative comparison: EvoDrive-evolved ChatScene scenarios create tighter, realistic multi-agent conflicts that expose ego policy weaknesses."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Solves reward hacking in agentic scenario synthesis by combining explicit Pareto archiving, specialized LLM critics, and deterministic compilation guards.",
+        "Model-agnostic wrapper: consistently improves 8 diverse MetaDrive generators and 4 CARLA generators while improving realism against Waymo trajectories.",
+        "Directly translates evolved stress-test scenarios into measurable closed-loop robustness gains for downstream RL policies."
+      ],
+      "limitations": [
+        "Assumes a fixed ego policy during each evolution run, so discovered scenarios may miss failure modes of unseen or co-evolving policies.",
+        "Relies on simulation-only validation (MetaDrive and CARLA) with finite rollout budgets rather than real-world or hardware-in-the-loop testing.",
+        "Requires defining typed generator interfaces I_b and deterministic validators for each new simulator or generator family."
+      ],
+      "engineering_verdict": "Practical blueprint for automated closed-loop stress testing and adversarial post-training pipelines: pair constrained agentic code evolution with Pareto archives and surrogate rollout routing.",
+      "discussion_question": "When scaling EvoDrive to co-evolve the ego policy and scenario generators jointly, how do we prevent non-stationary forgetting of earlier safety-critical failure modes?"
+    }
+  }
+}

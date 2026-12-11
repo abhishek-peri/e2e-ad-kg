@@ -1,0 +1,101 @@
+{
+  "node_id": "paper/hydra-mdp",
+  "generated_from": "https://arxiv.org/html/2406.06978",
+  "slides": {
+    "title": {
+      "title": "Hydra-MDP: End-to-end Multimodal Planning with Multi-target Hydra-Distillation",
+      "subtitle": "Distilling human imitation and offline closed-loop simulator rule metrics into a multi-head trajectory vocabulary scorer",
+      "guiding_question": "How can an end-to-end neural planner internalize closed-loop safety, comfort, and progress rules without brittle post-processing or unstable online RL?",
+      "authors": "Zhenxin Li, Kailin Li, Shihao Wang, Shiyi Lan, Zhiding Yu, Yishen Ji, Zhiqi Li, Ziyue Zhu, Jan Kautz, Zuxuan Wu, Yu-Gang Jiang, Jose M. Alvarez (NVIDIA, Fudan Univ., ECNU, BIT, NJU, Nankai)",
+      "venue": "CVPR 2024 E2E Driving Challenge Winner",
+      "date": "2024-06-10",
+      "visual_tags": ["Mid/Post-Training", "Multi-Teacher Distillation", "8192 Vocabulary", "NAVSIM #1"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop imitation learning fails to enforce collision avoidance, drivable-area compliance, and progress under closed-loop execution.",
+        "Real driving is both multimodal (multiple valid paths) and multi-target (balancing safety, comfort, rules, and human-likeness simultaneously)."
+      ],
+      "prior_limitations": [
+        "Single-mode regression planners (UniAD, TransFuser) suffer mode collapse and cannot evaluate explicit closed-loop safety trade-offs.",
+        "Multimodal vocabulary methods with post-processing (VADv2-PP) apply non-differentiable cost functions on noisy predicted perception.",
+        "Rule-based planners (PDM-Closed) degrade sharply without ground-truth perception, while distilling a single scalar PDM score hurts accuracy (80.2)."
+      ],
+      "key_difference": [
+        "Pre-simulates an 8,192-trajectory K-means vocabulary offline with ground-truth perception to generate per-metric teacher scores for every candidate.",
+        "Trains a multi-head Hydra decoder to predict each closed-loop metric end-to-end from raw sensors, replacing non-differentiable post-processing."
+      ],
+      "figure": {
+        "path": "assets/decks/hydra-mdp/fig_1.jpg",
+        "caption": "Fig. 1 — Paradigm shift from single-target regression and perception post-processing to end-to-end multi-target Hydra-distillation."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Scores a fixed K-means planning vocabulary of 8,192 4s trajectories with parallel Hydra heads distilled from both human demonstrations and offline simulator sub-metrics.",
+      "inputs": "Concatenated front/front-left/front-right camera images (256x1024 default, up to 512x2048), 4-frame BEV LiDAR density map, and ego status.",
+      "outputs": "Per-trajectory imitation probabilities and closed-loop sub-scores (NC, DAC, TTC, Comfort, EP); lowest assembled-cost trajectory selected at inference.",
+      "modules": [
+        "Perception Network (TransFuser): Image backbone (ResNet34, ViT-L, or V2-99) + LiDAR ResNet34 fused via multi-stage transformers into F_env tokens.",
+        "Planning Vocabulary (V_8192): 8,192 K-means cluster centers from 700K nuPlan trajectories (40 steps at 10 Hz: x, y, heading).",
+        "Trajectory Decoder: Embeds vocabulary with MLP + self-attention + ego status, then cross-attends to environmental tokens F_env.",
+        "Hydra Prediction Heads: Parallel MLP heads outputting imitation score S^im and individual rule-teacher scores (NC, DAC, TTC, C, EP)."
+      ],
+      "core_equation": "f_tilde(T_i, O) = -(w1 log S_i^im + w2 log S_i^NC + w3 log S_i^DAC + w4 log(5 S_i^TTC + 2 S_i^C + 5 S_i^EP))",
+      "figure": {
+        "path": "assets/decks/hydra-mdp/fig_2.jpg",
+        "caption": "Fig. 2 — Hydra-MDP architecture: sensor fusion encoder, K-means trajectory vocabulary decoder, and multi-target Hydra distillation heads."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Offline Privileged Rule Teacher: Simulates all 8,192 vocabulary candidates on training logs using ground-truth perception to produce dense sub-score labels.",
+        "Decomposed Multi-Head Distillation: Predicting NC, DAC, TTC, C, and EP separately (+2.8 PDMS) avoids fitting the irregular composite PDM distribution.",
+        "Weighted Log-Score Inference: Grid-searched weights prioritize rule-based safety/progress (w4 in [1,10]) over imitation likelihood (w1 in [0.01,0.1]).",
+        "Scaling & Ensembling: Scales cleanly to DepthAnything ViT-L, EVA ViT-L, and DD3D V2-99 backbones via Mixture of Encoders and Sub-score Ensembling."
+      ],
+      "training_stages": [
+        "Offline Teacher Generation: Cluster 700K nuPlan trajectories into V_8192 and simulate all candidates on Navtrain to cache per-metric ground-truth scores.",
+        "End-to-End Student Training: Train perception + Hydra decoder on Navtrain for 20 epochs (batch 256, lr 1e-4, 8x A100, no augmentation).",
+        "Post-Training Weighting & Ensembling: Tune confidence weights {w1..w4} and ensemble sub-scores across ViT-L and V2-99 backbones for inference."
+      ],
+      "losses": [
+        "Distance-based Imitation Loss L_im: Cross-entropy against softmax over negative squared L2 distances between expert trajectory and vocabulary.",
+        "Multi-Target Hydra-Distillation Loss L_kd: Binary cross-entropy across all 8,192 candidates and every rule metric m in {NC, DAC, TTC, C, EP}."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM Navtest (136 intention-changing scenarios, PDM Score)"],
+      "key_insights": [
+        "With identical ResNet34 TransFuser perception, Hydra-MDP-V8192-W-EP hits 86.5 PDMS, beating TransFuser (+8.5) and VADv2 (+5.6).",
+        "Multi-target sub-score distillation beats single composite PDM distillation by +2.8 PDMS (83.0 vs 80.2), and confidence weighting adds +2.7 PDMS.",
+        "Scaling image backbones to ViT-L and V2-99 reaches 91.0 PDMS single-model (surpassing GT-perception PDM-Closed at 89.1) and wins the CVPR 2024 challenge."
+      ],
+      "table": {
+        "caption": "NAVSIM Navtest Ablations & Backbone Scaling Results (Tables 1 & 2)",
+        "headers": ["Method", "Backbone", "NC ↑", "DAC ↑", "EP ↑", "TTC ↑", "PDMS ↑"],
+        "rows": [
+          ["PDM-Closed (GT Percept.)", "Rule-based", "94.6", "99.8", "89.9", "86.9", "89.1"],
+          ["TransFuser", "ResNet34", "96.5", "87.9", "73.9", "90.2", "78.0"],
+          ["VADv2-V8192*", "ResNet34", "97.2", "89.1", "76.0", "91.6", "80.9"],
+          ["Hydra-MDP-V8192-PDM", "ResNet34", "97.5", "88.9", "74.8", "92.5", "80.2"],
+          ["Hydra-MDP-V8192-W-EP", "ResNet34", "98.3", "96.0", "78.7", "94.6", "86.5"],
+          ["Hydra-MDP-C (Scaled)", "ViT-L* + V2-99", "98.7", "98.2", "86.5", "95.0", "91.0"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Simple, stable, extensible distillation paradigm: adding any new traffic rule or comfort teacher requires only one lightweight BCE head.",
+        "Eliminates brittle perception-based post-processing while proving that scaling vision backbones significantly boosts E2E planning quality.",
+        "Foundational mid-training pattern adopted across subsequent NAVSIM/closed-loop planners for trajectory scoring and verifiable reward distillation."
+      ],
+      "limitations": [
+        "Restricted to a fixed discrete vocabulary (8,192 static clusters) with no continuous geometry refinement for out-of-vocabulary maneuvers.",
+        "Requires expensive offline simulation of thousands of candidate trajectories across the entire training set whenever metrics change.",
+        "Inference score fusion relies on grid-searched manual weights {w1..w4}, and DDC was omitted due to a NAVSIM implementation issue."
+      ],
+      "engineering_verdict": "Workhorse mid-training recipe for safety-aligned E2E planning: distilling decomposed simulator rule scores beats pure imitation and scales cleanly with vision backbones.",
+      "discussion_question": "Since continuous generative heads (like DiffusionDrive) need far fewer anchors, should Hydra-MDP's multi-target heads serve primarily as a learned closed-loop verifier rather than a fixed-vocabulary planner?"
+    }
+  }
+}

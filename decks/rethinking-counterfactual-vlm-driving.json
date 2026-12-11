@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/rethinking-counterfactual-vlm-driving",
+  "generated_from": "https://arxiv.org/html/2611.24376",
+  "slides": {
+    "title": {
+      "title": "Teaching VLMs What to Say, Not How to Reason: Rethinking Counterfactual Reasoning in Driving",
+      "subtitle": "Empirical audit showing counterfactual CoT acts as a visual-agnostic linguistic shortcut that biases VLMs toward conservative actions",
+      "guiding_question": "Does retrospective counterfactual reasoning give driving VLMs genuine visually grounded causal understanding, or merely reshape action distributions via linguistic shortcuts?",
+      "authors": "Hayeon Oh, Donghwan Lee (KAIST)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-11-18",
+      "visual_tags": ["Mid-Training", "Counterfactual Audit", "Causal Masking", "Shortcut Learning"]
+    },
+    "motivation": {
+      "why_important": [
+        "Counterfactual (CF) language reasoning is widely adopted in driving VLMs to overcome imitation-learning causal confusion and improve out-of-distribution generalization.",
+        "Distinguishing genuine visual-causal reasoning from linguistic distribution shifts is critical before trusting verbalized rationales in safety-critical driving."
+      ],
+      "prior_limitations": [
+        "Prior driving CF works conflate intervention-level action adjustment with true Pearl-style retrospective counterfactual reasoning over past causes.",
+        "Standard trajectory error and driving scores are confounded by straight-driving dataset dominance and cannot isolate causal reasoning.",
+        "Single-frame VQA evaluations miss temporal motion dynamics and risk accumulation needed to verify causal attribution."
+      ],
+      "key_difference": [
+        "Constructs a 2.62M-frame real-world accident video testbed with explicit retrospective CF annotations and discrete longitudinal meta-actions (Stop, Decelerate, Keep).",
+        "Combines Pass@k, perplexity, RFT policy entropy, Token Activation Maps (TAM), causal object masking, and conflict text injection to audit causal grounding."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Audits five open-source VLMs with and without retrospective CF reasoning across SFT, GRPO/GDPO, visual attention maps, and causal object masking.",
+      "inputs": "Temporal dashcam video clips (accident and normal driving) with structured prompts requesting accident recognition, ego involvement, description, optional CF rationale, and meta-action.",
+      "outputs": "Structured tuple Y = (a, e, d, r, y) ending in a discrete longitudinal decision (Stop, Decelerate, Keep), plus trajectory-level lateral maneuver checks on OmniDrive.",
+      "modules": [
+        "Accident CF Testbed: 8,005 real-world clips (6,661 train / 1,344 test; 2.62M frames) annotated via an automated pipeline (86% human-verified usable).",
+        "Distributional Probes: Pass@1 vs. Pass@16 action shifts, non-CF target perplexity PPL(Y^{-r}_GT), and real-time RFT policy entropy.",
+        "Visual Grounding Audit (TAM): Measures Token Activation Map IoU_tok, IoU_agg, and grounding F1 against accident-causing object regions.",
+        "Causal & Text Interventions: Compares decision change rates under causal, non-causal, and random pre-collision masking plus adversarial vs. neutral text injection."
+      ],
+      "core_equation": "Delta_rho = rho_tau^CF - rho_tau^No-CF,   Hazard Specificity = FPR_Adv - FPR_Neu",
+      "figure": {
+        "path": "assets/decks/rethinking-counterfactual-vlm-driving/fig_1.jpg",
+        "caption": "Fig. 4 — Automated annotation pipeline constructing the real-world accident video testbed with retrospective CF QA and meta-actions."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Perplexity Intervention Test: Evaluating shared non-CF ground truth Y^{-r}_GT shows higher perplexity under CF models, proving CF structurally conditions action likelihoods.",
+        "RFT Persistence Diagnostic: Running KL-regularized GRPO and GDPO verifies whether CF conservative biases are transient SFT artifacts or embedded policy shifts.",
+        "Causal vs. Non-Causal Masking: Humans selectively change decisions when causal objects are masked; visual-agnostic VLMs flip equally under non-causal or random masks.",
+        "Conflict Text Injection: Injecting adversarial hazard vs. safety-neutral text into normal videos tests whether hazard priors alone explain conservative braking."
+      ],
+      "training_stages": [
+        "Stage 1 (Controlled SFT): Fine-tune InternVL2-1B/2B, InternVL2.5-1B, Qwen2.5-VL-3B, and VideoLLaMA2-7B identically with vs. without the CF reasoning segment.",
+        "Stage 2 (RFT Verification): Run GRPO (InternVL2.5-1B, Qwen2.5-VL-3B) and GDPO (Qwen2.5-VL-3B) from SFT checkpoints while tracking policy entropy.",
+        "Stage 3 (Trajectory Generalization): Ablate CF training data in OmniDrive across 5,119 nuScenes samples to measure lateral maneuver suppression."
+      ],
+      "losses": [
+        "SFT uses autoregressive cross-entropy over structured outputs (a, e, d, [r], y).",
+        "RFT optimizes the clipped group-relative objective (GRPO / GDPO) with KL penalty to the SFT reference policy."
+      ],
+      "figure": {
+        "path": "assets/decks/rethinking-counterfactual-vlm-driving/fig_3.jpg",
+        "caption": "Fig. 7 — Conditional decision distributions w.r.t. accident occurrence and ego involvement, revealing systematic conservative shifts."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Real-World Accident CF Testbed (8,005 clips)", "Pre-Collision Causal Masking Suite", "Normal-Video Conflict Text Injection", "OmniDrive / nuScenes Trajectory Audit (5,119 samples)"],
+      "key_insights": [
+        "CF consistently shifts decisions toward Stop/Decelerate and away from Keep, persisting and even strengthening under RFT (Qwen2.5-VL-3B GDPO Stop +31.0, Keep -26.1).",
+        "Visual grounding is unchanged (TAM IoU_tok ~16–18%) and masking causal vs. non-causal vs. random regions yields nearly identical flip rates (0.524 / 0.546 / 0.519).",
+        "On OmniDrive/nuScenes, CF cuts GT lateral maneuvers by 11.99 pp (0.3m) and drives 61–69% false braking with negative hazard specificity (-6.5 to -14.2 pp)."
+      ],
+      "table": {
+        "caption": "Persistence of Conservative Shift (Table 2, RFT) & Causal Masking Selectivity (Table 4)",
+        "headers": ["Model / Setting", "Stop Δ (P@1)", "Keep Δ (P@1)", "Causal Mask Flip", "Non-Causal Flip", "Random Mask Flip"],
+        "rows": [
+          ["InternVL2.5-1B (GRPO, w/o CF)", "16.9%", "87.2%", "0.307", "0.310", "0.295"],
+          ["InternVL2.5-1B (GRPO, w/ CF)", "+7.7 pp (24.6)", "-6.9 pp (80.3)", "0.340", "0.346", "0.355"],
+          ["Qwen2.5-VL-3B (SFT, w/o → w/ CF)", "—", "—", "0.457 → 0.524", "0.457 → 0.546", "0.458 → 0.519"],
+          ["Qwen2.5-VL-3B (GRPO, w/o CF)", "17.9%", "65.8%", "0.404", "0.416", "0.411"],
+          ["Qwen2.5-VL-3B (GRPO, w/ CF)", "+24.0 pp (41.9)", "-23.4 pp (42.4)", "—", "—", "—"],
+          ["Qwen2.5-VL-3B (GDPO, w/ CF)", "+31.0 pp (44.4)", "-26.1 pp (44.4)", "—", "—", "—"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/rethinking-counterfactual-vlm-driving/fig_4.jpg",
+        "caption": "Fig. 14 — Qwen2.5-VL-3B Token Activation Maps before accidents: SFT/RFT with and without CF show virtually identical visual grounding."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Rigorously separates linguistic action-prior shifting from true visual-causal reasoning across 5 VLM families, SFT, GRPO, and GDPO.",
+        "Explains why CF often boosts open-loop nuScenes metrics: conservative straight-driving bias aligns with straight-heavy dataset priors.",
+        "Demonstrates with conflict text injection that CF models over-react to any injected text—even safety-neutral text—producing 61–69% false braking."
+      ],
+      "limitations": [
+        "Perplexity and policy-entropy diagnostics require white-box logit access, restricting direct auditing of closed-source proprietary VLMs.",
+        "Primary evaluation focuses on discrete longitudinal meta-actions in accident clips rather than full closed-loop driving simulation.",
+        "Automated CF dataset annotations still contain 8% major logic errors and 6% hallucinations in human spot-checks."
+      ],
+      "engineering_verdict": "Do not treat counterfactual CoT supervision as a shortcut-learning cure: verify any reasoning-augmented VLA with causal object masking and neutral-text conflict tests.",
+      "discussion_question": "If text-only counterfactual supervision merely induces conservative linguistic priors, do driving VLAs require visual-intervention or world-model counterfactuals to learn true causality?"
+    }
+  }
+}

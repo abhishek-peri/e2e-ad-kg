@@ -1,0 +1,94 @@
+{
+  "node_id": "paper/minsu-wam-action-sensitive-bisimulation",
+  "generated_from": "https://arxiv.org/html/2612.05187",
+  "slides": {
+    "title": {
+      "title": "Why Reconstruction Hurts Driving: Minimal Sufficient World-Action Models via Action-Sensitive Bisimulation Flow Matching",
+      "subtitle": "Replacing pixel reconstruction with action-sensitive bisimulation contraction and live 2-step rectified-flow latent dynamics",
+      "guiding_question": "Why do world models with lower future pixel reconstruction error often drive worse closed-loop, and how can we learn a provably minimal sufficient latent state?",
+      "authors": "Jianxun Cui, Ping Wu, Tianhao Yang, Xiaoji Zhou, Shen Zhang, Jiabao Zhang (Harbin Institute of Technology, Changan Auto, CAERI)",
+      "venue": "arXiv 2026",
+      "date": "2026-12-03",
+      "visual_tags": ["Pre-Training", "Bisimulation Metric", "Flow Matching", "322 Hz Decoder-Free"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real urban driving scenes are dominated by high-entropy background dynamics (foliage, facades, lighting) that have zero causal impact on ego safety.",
+        "Understanding why reconstruction fidelity opposes closed-loop safety gives principled design rules for shift-resilient World-Action Models (WAMs)."
+      ],
+      "prior_limitations": [
+        "Auditing 850 Occ3D-nuScenes scenes shows 73.8% of 3D temporal change energy comes from exogenous background, while dynamic traffic agents occupy only 5.5% of visible voxels.",
+        "Sweeping pixel reconstruction weight cuts MetaDrive pixel MSE by 18.4x yet drops closed-loop route completion by up to 11.3% (42.4% -> 31.1%).",
+        "Variational bottlenecks (VIB-WAM) create train-test sampling mismatch, while scalar-reward bisimulation (DBC-WAM) over-contracts safety-critical boundaries (49.5% RC)."
+      ],
+      "key_difference": [
+        "Formulates driving as an Exogenous-Endogenous Block MDP and proves reconstruction inflates Conditional Flow Matching (CFM) velocity variance (Theorem 1).",
+        "Replaces pixel decoding with Action-Sensitive Bisimulation (ASBM) incorporating safety cost and action-value gradients, plus live 2-step decoupled rectified-flow lookahead."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Drops observation decoding entirely, shaping a 128-dim visual latent via Action-Sensitive Bisimulation and deterministic IB, fused with live 2-step rectified-flow lookahead to guide a 6-step CFM action expert at 322 Hz.",
+      "inputs": "2-frame BEV visual observation o_t^img (45.7m x 45.7m FOV) and lossless 19-dim endogenous ego kinematics plus navigation command o_t^ego.",
+      "outputs": "Deterministic H=4 receding-horizon continuous action chunks generated via 6 Euler ODE steps of Conditional Flow Matching (3.11 ms/step, 322 Hz).",
+      "modules": [
+        "Visual-Ego Decoupled Encoders: 2-frame BEV visual encoder outputs z_t (128-dim) compressed by ASBM/IB; lossless ego encoder outputs e_t (64-dim) untouched.",
+        "Smooth-L1 ASBM & Auxiliary Critic: Critic head estimates reward r_hat, safety cost c_hat, and analytical action sensitivity g_t = grad_a(r_hat - alpha c_hat) under stop-gradient.",
+        "Decoupled Residual Rectified-Flow Dynamics: Predicts EMA latent delta z_bar_{t+1} - sg(z_t); runs live 2-step Euler ODE lookahead at train and test time.",
+        "Zero-Init Residual World Guidance & CFM Policy: Fuses lookahead via z_t^guided = z_t + M_world z_hat_{t+1} (M_world^(0)=0) into a 1.56M-param 6-step CFM policy."
+      ],
+      "core_equation": "d_ASB^tgt(i,j) = sg(|r_i-r_j| + a|c_i-c_j| + eta||g_i-g_j||_2 + gamma W_2(P_i, P_j)),  z_t^guided = z_t + M_world z_hat_{t+1}"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Action-Sensitive Bisimulation (Theorem 2): Adding safety cost alpha|c_i-c_j| and action-gradient sensitivity eta||grad_a Q*|| preserves resolution near imminent collision boundaries.",
+        "Deterministic Information Bottleneck: Uses fixed-variance Gaussian KL L_IB = 0.5 E[||z_t||^2 / d], eliminating stochastic reparameterization train-test mismatch.",
+        "Stop-Gradient Dynamics Decoupling: Isolates visual encoder from noisy flow-matching gradients while executing live 2-step ODE rollouts without future action leakage.",
+        "Zero-Initialized Residual Fusion: Starts world guidance at exact identity so flow-matching policies safely integrate future latent predictions."
+      ],
+      "training_stages": [
+        "Real-World Probing (Occ3D-nuScenes): Train 4 frozen WM paradigms across 160/40 scenes (3 seeds) with equal 1.0x foreground supervision to measure OOD background swap drift.",
+        "Closed-Loop Offline Training (MetaDrive): Train all 6 methods over 5 seeds on 80 expert trajectories (36,299 frames, 50% clean / 50% static clutter) with identical residual fusion.",
+        "Distractor Stress Testing: Evaluate 500 matched closed-loop episodes per method (3,000 total) across L0 (clean), L1 (static), L2 (dynamic), and L3 (8x8 shifting chaos)."
+      ],
+      "losses": [
+        "L_total = L_act-FM + l_bisim L_ASB + beta L_IB + 0.2 L_Q + l_dyn (L_dyn-FM + 0.5 L_gauss).",
+        "L_ASB fits smooth-L1 pairwise latent distances to stop-gradient ASBM targets using closed-form diagonal Gaussian 2-Wasserstein W_2.",
+        "L_act-FM trains the 6-step CFM action chunk expert with diagonal precision weighting Lambda_a; L_dyn-FM targets EMA residual latent deltas."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Occ3D-nuScenes 3D Audit & Probing (850 / 200 scenes)", "MetaDrive 5-Seed Closed-Loop L0–L3 Stress Test (3,000 episodes)", "Theorem 1 CFM Variance Verification"],
+      "key_insights": [
+        "Ranks #1 among all WAMs on every shift level (L0–L3), beating Pixel-WAM (+6.78% RC), L2-Latent (+5.64%), VIB (+4.87%), and DBC (+9.45%), all p <= 5.4e-4.",
+        "Verifies Theorem 1 directly: cuts CFM action velocity variance by 2.29x vs Pixel-WAM (3.54e-3 vs 8.09e-3) and cuts OOD Occ3D foreground drop by 5.6x.",
+        "Setting extra IB beta=0 after full dynamics decoupling avoids over-shrinkage, boosting MinSu-WAM to 59.8% RC, 29.4% SR, and 38.0% CR (beating BC-Flow's 38.6% CR)."
+      ],
+      "table": {
+        "caption": "5-Seed Closed-Loop MetaDrive Distractor Benchmark (500 Episodes/Method, Table 3)",
+        "headers": ["Method", "Params (M)", "Lat. (ms)", "Avg RC (%) ↑", "Avg SR (%) ↑", "L2 Dyn. RC ↑", "L3 Chaos RC ↑"],
+        "rows": [
+          ["BC-Flow (No WM, ref.)", "1.36", "2.46", "62.3 ± 4.5", "31.4 ± 6.5", "60.9", "64.1"],
+          ["DBC-WAM (Scalar Bisim.)", "1.45", "2.57", "49.5 ± 8.6", "14.4 ± 9.7", "44.2", "49.8"],
+          ["Pixel-WAM (l_rec=15)", "2.14", "2.59", "52.2 ± 5.4", "20.4 ± 5.5", "45.6", "55.1"],
+          ["L2-Latent-WAM (VICReg)", "1.45", "2.51", "53.3 ± 6.5", "19.4 ± 10.5", "47.6", "52.1"],
+          ["VIB-WAM (Stoch. IB)", "1.45", "2.59", "54.1 ± 1.4", "19.2 ± 3.3", "50.5", "54.6"],
+          ["MinSu-WAM (Ours)", "1.56", "3.11", "59.0 ± 5.1", "25.6 ± 10.9", "55.5", "57.8"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Rare combination of empirical audit (850 Occ3D-nuScenes scenes), formal learning theory (Theorems 1 & 2), and statistically rigorous 5-seed closed-loop evaluation.",
+        "Honestly quantifies the 'world-model tax' against reactive BC-Flow (recovering 65%–74% of the penalty while keeping live 322 Hz predictive rollout).",
+        "Lightweight (1.56M params, 3.11 ms/step) and completely decoder-free, providing clean principles for filtering background clutter in generative policies."
+      ],
+      "limitations": [
+        "Closed-loop driving experiments use compact 1.56M-param models on simulated 2D BEV MetaDrive rather than full multi-camera real-world benchmarks (NAVSIM/Bench2Drive).",
+        "Default MinSu-WAM (59.0% RC) still trails reactive BC-Flow (62.3% RC) on short-horizon 2D BEV imitation where lookahead imagination is less essential.",
+        "On collision-free expert logs, sparse safety costs (mean 0.08) make individual alpha=0 or eta=0 ablations show similar average RC unless tested near failure states."
+      ],
+      "engineering_verdict": "Essential theoretical warning against pixel-reconstruction WAMs: stop-gradient decoupled flow dynamics plus action-sensitive bisimulation prevents background clutter from inflating flow-policy variance.",
+      "discussion_question": "In multi-camera real-world E2E stacks (like NAVSIM or Bench2Drive), can action-sensitive bisimulation replace or regularize large video-world-model pretraining at scale?"
+    }
+  }
+}

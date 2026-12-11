@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/steer-adaptive-reasoning",
+  "generated_from": "https://arxiv.org/html/2611.00718",
+  "slides": {
+    "title": {
+      "title": "STEER: Route-Aware Adaptive Reasoning for Autonomous Driving",
+      "subtitle": "Label-free explicit routing between Chain-of-Thought and direct trajectory generation via uncertainty-aware rollouts and cross-route RL",
+      "guiding_question": "Can a driving VLA learn explicit adaptive routing between CoT reasoning and direct responding purely from environmental rewards without subjective scene-difficulty labels?",
+      "authors": "Yangang Zou, Pei Liu, Nan Song, Bozhou Zhang, Mingyu Guo, Jun Ma, Jiankang Deng, Xiatian Zhu, Li Zhang (Fudan Univ., Shanghai Innovation Inst., HKUST, Li Auto, Imperial, Surrey)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-10-31",
+      "visual_tags": ["Post-Training", "Adaptive Reasoning", "Route-Aware RL", "NAVSIM v1/v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Uniformly invoking CoT reasoning on every driving frame causes VLA 'overthinking'—wasting inference compute and degrading routine trajectory quality.",
+        "Deciding when to deliberate versus act directly is crucial for balancing real-time responsiveness with safety in complex driving maneuvers."
+      ],
+      "prior_limitations": [
+        "Fixed forced-reasoning policies generate verbose CoT (415 tokens, 6.7 s/sample) yet achieve lower PDMS than adaptive routing due to overthinking.",
+        "Implicit adaptive methods (AutoVLA) optimize sequence rewards without explicit route credit assignment, leaving routing suboptimal.",
+        "Prior explicit-routing methods (AdaThinkDrive) depend on manual scene-difficulty annotations that are labor-intensive, subjective, and misaligned with actual reasoning utility."
+      ],
+      "key_difference": [
+        "Eliminates scene-difficulty labels entirely by contrasting reasoning and direct rollouts on the same prompt and assigning cross-route advantage to the initial routing token.",
+        "Prevents premature collapse to shorter direct responses using route-balanced SFT (length normalization + routing calibration) and entropy-gated counterfactual rollouts."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Factorizes autoregressive VLM trajectory generation into a first-token route choice (reason vs. direct) optimized via route-balanced SFT and label-free counterfactual GRPO.",
+      "inputs": "Single front-view camera image plus structured driving context prompt fed into a pure autoregressive Qwen2.5-VL-8B backbone.",
+      "outputs": "First routing token selecting either CoT + trajectory (think/answer format) or immediate direct trajectory (answer format) as text waypoints.",
+      "modules": [
+        "Factorized Dual-Route Policy: Explicitly models p(y|x) = p(R|x) * p(y|x, R) where the first generated token picks reason vs. direct.",
+        "Route-Balanced SFT: Pairs reasoning and direct targets per prompt with uniform routing calibration and per-route length normalization.",
+        "Routing Uncertainty-Aware Rollout: Allocates n=16 RL rollouts across Modes A (50/50 forced), B (25/25/50 mixed), or C (on-policy) by routing entropy H(x).",
+        "Cross-Route Advantage Credit Assignment: Applies differential reward A_route = r_i - r_bar_counterfactual directly to the initial routing token."
+      ],
+      "core_equation": "A_i^route = r_i - r_bar_k^direct (if reason)  |  r_i - r_bar_k^reason (if direct)",
+      "figure": {
+        "path": "assets/decks/steer-adaptive-reasoning/fig_1.jpg",
+        "caption": "Fig. 1 — STEER overview: pure autoregressive VLM trained via driving pretraining, route-balanced SFT, and route-aware RL."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Fixing Direct-Route SFT Collapse: Length normalization lifts reasoning prior from 26.6%→43.2%; routing calibration balances it to 49.1%/50.9%.",
+        "Entropy-Gated Counterfactual Exploration: High-entropy prompts force 50/50 route comparisons (Mode A: 85%→17% over RL), while confident prompts shift to on-policy Mode C (2%→61%).",
+        "Unconfounded Routing Gradient: Separating A_route on token 0 from normalized sequence advantage A_content proves positive gradient toward the higher-reward route.",
+        "Pure Environmental Rewards: Combines PDMS reward (0.8 reasoning / 0.9 direct), format reward (0.1), and consistency reward (0.1) with zero difficulty labels."
+      ],
+      "training_stages": [
+        "Stage 1 (Driving-Centric Pretraining): Full-parameter adapt Qwen2.5-VL-8B on public driving VQA/reasoning sets (ReCogDrive, LingoQA, NuScenes-QA, DriveLM, OmniDrive).",
+        "Stage 2 (Route-Balanced SFT): 5 epochs on navtrain paired reason/direct data (lr=4e-5, bs=256, lambda=0.1, alpha=0.5) using DeepSpeed ZeRO-3 on 64x H20.",
+        "Stage 3 (Route-Aware Policy Optimization): 5 epochs of route-aware GRPO (lr=3e-6, n=16 rollouts, tau_low=0.25, tau_high=0.50, lambda_r=0.05, 2,304 GPU-hours)."
+      ],
+      "losses": [
+        "Stage 2 SFT loss: Routing calibration (-lambda/2 sum log p(g_R|x)) + length-normalized route-weighted autoregressive negative log-likelihood.",
+        "Stage 3 RL loss: Clipped token-level L_content + clipped first-token routing surrogate lambda_r * L_route + KL penalty beta_KL * L_KL (beta_KL=0.1)."
+      ],
+      "figure": {
+        "path": "assets/decks/steer-adaptive-reasoning/fig_2.jpg",
+        "caption": "Fig. 2 — Route-aware policy optimization: routing entropy triggers counterfactual dual-route rollouts and cross-route advantage credit assignment."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest (PDMS, Single & Best-of-6)", "NAVSIM v2 navtest (EPDMS)", "Oracle Routing Quality (RouteAcc, AUC, AvgRegret)", "Single-H20 End-to-End Latency"],
+      "key_insights": [
+        "Hits 91.2 PDMS on NAVSIM v1 (93.4 Best-of-6) and SOTA 87.2 EPDMS on v2, beating label-supervised AdaThinkDrive (90.3) and SGDrive (86.2 EPDMS).",
+        "Confirms overthinking: STEER (91.2 PDMS, 315 tokens, 5.1 s/sample) beats both forced reasoning (90.8 PDMS, 415 tokens, 6.7 s/sample, -23.9% latency) and forced direct (89.9 PDMS).",
+        "Over vanilla GRPO, lifts RouteAcc from 69.3%→81.1%, halves AvgRegret (0.034→0.018), improves PDMS (89.5→91.2), and uses 10.0% fewer RL GPU-hours."
+      ],
+      "table": {
+        "caption": "NAVSIM v1/v2 Benchmarks & Adaptive Routing Ablations (Tables 1–4 & 8)",
+        "headers": ["Method / Policy", "NAVSIM v1 PDMS ↑", "NAVSIM v2 EPDMS ↑", "RouteAcc ↑", "Avg. Tokens ↓", "Latency (s) ↓"],
+        "rows": [
+          ["DiffusionDrive (3C+L)", "88.1", "84.5", "—", "—", "—"],
+          ["AutoVLA (3C, Implicit)", "89.1", "—", "—", "—", "—"],
+          ["AdaThinkDrive (Labeled)", "90.3", "—", "—", "—", "—"],
+          ["SGDrive (1C, Planner)", "91.1", "86.2", "—", "—", "—"],
+          ["Vanilla GRPO (No STEER)", "89.5", "—", "69.3%", "363", "—"],
+          ["STEER Forced Direct / Reason", "89.9 / 90.8", "—", "—", "156 / 415", "2.4 / 6.7"],
+          ["STEER Adaptive (1C, Ours)", "91.2 (93.4 Bo6)", "87.2", "81.1%", "315", "5.1"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/steer-adaptive-reasoning/fig_3.jpg",
+        "caption": "Fig. 3 — Counterfactual route comparison: STEER triggers CoT for safer obstacle clearance (top) and uses direct generation to avoid over-reasoning (bottom)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First label-free explicit adaptive reasoning framework for driving VLAs, beating difficulty-labeled baselines purely from task reward differentials.",
+        "Pure single-camera autoregressive 8B VLM without an external planner matches or exceeds multi-sensor and planner-assisted SOTA on NAVSIM v1/v2.",
+        "Mathematically clean cross-route credit assignment + entropy-scheduled rollouts prevent both exploration collapse and RL compute waste (-10% GPU-hours)."
+      ],
+      "limitations": [
+        "Absolute inference latency of 5.1 s/sample (2.4 s direct) on an H20 GPU remains far from real-time onboard control rates without distillation or smaller backbones.",
+        "Evaluated on NAVSIM v1/v2 pseudo-closed-loop benchmarks rather than reactive closed-loop multi-agent simulators or real-world deployment.",
+        "Training requires substantial compute (64x H20 GPUs, ~2,304 GPU-hours for RL) and binary route choices (no fine-grained reasoning budget tiers)."
+      ],
+      "engineering_verdict": "Clean post-training RL recipe for any CoT-capable driving VLA: eliminates subjective difficulty labeling and cuts unnecessary CoT tokens by ~24% while improving planning quality.",
+      "discussion_question": "Can STEER's cross-route advantage generalize from binary (reason vs. direct) routing to continuous thinking budgets or multi-branch fast/slow planners?"
+    }
+  }
+}

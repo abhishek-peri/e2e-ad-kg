@@ -1,0 +1,112 @@
+{
+  "node_id": "paper/closed-loop-dynamic-data-mixture",
+  "generated_from": "https://arxiv.org/html/2605.21372",
+  "slides": {
+    "title": {
+      "title": "Closed Loop Dynamic Driving Data Mixture for Real-Synthetic Co-Training",
+      "subtitle": "AutoScale: optimizing real-synthetic scene mixtures under fixed budgets via Graph-RAE, Cluster-GA, and vector retrieval",
+      "guiding_question": "How can we dynamically choose which synthetic driving scenes and quantities to mix with real logs to maximize closed-loop performance under fixed training budgets?",
+      "authors": "Hongzhi Ruan, Pei Liu, Weiliang Ma, Zhengning Li, Xueyang Zhang, Kun Zhan, Jun Ma, Dan Xu (Li Auto, HKUST, HKUST-GZ)",
+      "venue": "NeurIPS 2026 (Spotlight)",
+      "date": "2026-05-20",
+      "visual_tags": ["Pre-Training", "Mid-Training", "Data Mixture Engine", "NAVSIM-v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real driving datasets are costly to label and heavily skewed toward mundane scenes, making 3DGS/generative synthetic co-training essential for E2E scaling.",
+        "Under realistic compute budgets, deciding what synthetic scenes to add matters as much as generating photorealistic simulations."
+      ],
+      "prior_limitations": [
+        "Naively dumping all available synthetic clips into co-training wastes FLOPs and degrades real-world performance via redundancy, noise, and distribution shift.",
+        "Complex multi-agent spatio-temporal driving scenes lack scalable vector representations needed to cluster and localize policy failure modes.",
+        "Existing LLM/robotics mixture baselines (Chameleon, IWR) rely solely on static training distributions without closed-loop evaluation feedback."
+      ],
+      "key_difference": [
+        "Introduces AutoScale, a closed-loop dynamic data engine that treats synthetic mixture allocation as iterative exponentiated gradient ascent guided by simulation evaluation.",
+        "Unifies a contrastive/metric-regularized Graph-RAE scene encoder, a closed-form ridge Cluster Performance Predictor (Cluster-GA), and failure-weighted vector retrieval."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-dynamic-data-mixture/fig_1.jpg",
+        "caption": "Fig. 1 — Vanilla unguided real-synthetic scaling (top) vs. AutoScale's closed-loop dynamic data mixture guided by simulation evaluation feedback (bottom)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Encodes driving scenes with Graph-RAE, iteratively reweights K=64 scene clusters via closed-loop Cluster-GA, and retrieves top-B synthetic clips targeting low-scoring calibration failures.",
+      "inputs": "Fixed real training set (85K navtrain), large 3DGS synthetic candidate pool (384K SimScale minus 20K held-out calibration split), and synthetic budget B (50K or 100K).",
+      "outputs": "Optimized real-synthetic mixed training set D^(t) = D_real U D_add^(t) and an improved E2E planner (TransFuser LTF or DiffusionDrive).",
+      "modules": [
+        "Graph Regularized AutoEncoder (Graph-RAE) — Encodes 12-step (8 hist + 4 fut) heterogeneous ego/agent/map polyline graphs via gated Graph Transformer into 128-d l2-normalized scene vectors.",
+        "GMM Scene Clustering & Transfer Matrix — Reduces embeddings via PCA (64-d) into K=64 GMM clusters with RBF cosine-similarity matrix R (sigma=0.5) modeling inter-cluster transfer.",
+        "Cluster-Aware Gradient Ascent (Cluster-GA) — Fits weighted ridge regression over historical rounds to predict cluster score deltas, then runs multiplicative EG ascent from the best round.",
+        "Cluster-Guided Vector Retrieval — Ranks synthetic candidates by predicted cluster gain (1+alpha_c), calibration failure severity (1-s_bar), and Graph-RAE cosine similarity to fill budget B."
+      ],
+      "core_equation": "p(x_i, x_j) = (1 + alpha_{c(x_i)}) * (1 - s_bar(x_i)) * cos(v_{x_i}, v_{x_j})",
+      "figure": {
+        "path": "assets/decks/closed-loop-dynamic-data-mixture/fig_2.jpg",
+        "caption": "Fig. 2 — AutoScale overview: (a) Graph-RAE scene representation learning, (b) Cluster-GA closed-loop weight optimization, and (c) cluster-guided synthetic data retrieval."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Multi-Objective Scene Embeddings — Combines Huber polyline reconstruction with SimCLR geometric invariance, SupCon semantic clustering (command/overlap), and pairwise metric-delta regression.",
+        "Diminishing-Returns Performance Predictor — Models per-cluster score changes via log-weight deltas (beta_j Delta log w_j) and synthetic ratio deltas (gamma Delta r_j) across RBF-coupled clusters.",
+        "Drift-Safe Exponentiated Gradient — Always initializes round t's EG step from the best historical mixture w^(t*) with a half-cosine step schedule (eps_max=0.1 over T=5 rounds).",
+        "Model-Specific Mixture Adaptation — Self-optimized mixtures beat cross-model mixtures (DiffusionDrive 85.9 vs. 85.6; TransFuser 84.5 vs. 84.4 EPDMS), tailoring data to each planner's weaknesses."
+      ],
+      "training_stages": [
+        "Stage 1 (Graph-RAE Pre-Training) — Trains spatio-temporal graph autoencoder on driving scenes to produce structured 128-d vectors and fits K=64 GMM clusters + 20K calibration split.",
+        "Stage 2 (Round 1 Bootstrap Retrieval) — Evaluates real-only baseline on 20K calibration split (averaging last 10 checkpoints) and performs pure failure-weighted retrieval (alpha=0) for round 1.",
+        "Stage 3 (Closed-Loop Rounds 2..5) — Fits closed-form ridge predictor (lambda_reg=1.0) on all pairwise rounds, updates cluster weights via EG, retrieves top-B synthetic clips, and retrains planner."
+      ],
+      "losses": [
+        "Graph-RAE objective: L = L_recon (Huber polyline reconstruction) + lambda * (L_contra [SimCLR + SupCon] + L_metric [pairwise MSE on metric differences]), with lambda=5.",
+        "Cluster-GA predictor: Closed-form weighted ridge regression solving phi = (X^T W X + lambda_reg I)^(-1) X^T W y over historical round pairs."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-dynamic-data-mixture/fig_3.jpg",
+        "caption": "Fig. 3 — (a) Compact t-SNE separation of K=64 Graph-RAE scene clusters; (b) Cluster-GA allocates more synthetic samples to low-EPDMS clusters, lifting their calibration scores."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v2 navhard (2-Stage Real + 3DGS Challenging Split)", "NAVSIM-v2 navtest (12,146 Real Scenes)", "NAVSIM-v1 navtest (PDMS)"],
+      "key_insights": [
+        "On navhard with TransFuser (LTF), AutoScale (+50K) hits 31.5 EPDMS — beating SimScale-recovery (+147K, 29.8) and SimScale-planner (+237K, 30.2) using only 21–34% as much synthetic data (33.3 at +100K).",
+        "Under a fixed +50K budget on DiffusionDrive, AutoScale reaches 32.4 navhard / 85.6 navtest EPDMS, outperforming Uniform (29.5 / 84.9), Chameleon (30.9 / 85.2), and IWR (31.0 / 85.3).",
+        "Ablations confirm every component matters on navtest DiffusionDrive (85.6): dropping Cluster-GA (-0.4), Metric Reg (-0.3), Retrieval (-0.2), or Contrastive Reg (-0.2) degrades EPDMS."
+      ],
+      "table": {
+        "caption": "NAVSIM-v2 navhard Co-Training & Fixed-Budget (+50K) Data Mixture Comparison (Tables 1 & 3)",
+        "headers": ["Model", "Mixture / Strategy", "Real + Syn Data", "navhard S2 NC ↑", "navhard S2 DAC ↑", "navhard EPDMS ↑"],
+        "rows": [
+          ["TransFuser (LTF)", "Real Only", "85K + 0", "79.4", "69.0", "24.4"],
+          ["TransFuser (LTF)", "SimScale-recovery", "85K + 147K", "88.9", "71.1", "29.8"],
+          ["TransFuser (LTF)", "SimScale-planner", "85K + 237K", "85.5", "66.9", "30.2"],
+          ["TransFuser (LTF)", "AutoScale (Ours)", "85K + 50K", "84.4", "69.3", "31.5"],
+          ["TransFuser (LTF)", "AutoScale (Ours)", "85K + 100K", "88.0", "73.4", "33.3"],
+          ["DiffusionDrive", "Uniform (+50K)", "85K + 50K", "83.2", "70.3", "29.5"],
+          ["DiffusionDrive", "Chameleon (+50K)", "85K + 50K", "82.9", "71.0", "30.9"],
+          ["DiffusionDrive", "IWR (+50K)", "85K + 50K", "84.3", "73.3", "31.0"],
+          ["DiffusionDrive", "AutoScale (+50K, Ours)", "85K + 50K", "87.8", "71.2", "32.4"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/closed-loop-dynamic-data-mixture/fig_4.jpg",
+        "caption": "Fig. 4 — Qualitative retrieval recovery: roundabout and intersection left-turn failure scenes (0 EPDMS) recover cleanly after AutoScale retrieves matched synthetic clips."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Proves data curation beats brute-force synthetic volume: 50K–100K targeted 3DGS clips surpass 147K–237K vanilla co-training across both regression and diffusion planners.",
+        "Graph-RAE provides a general, reusable scene-embedding space that even lifts cross-domain baselines (Chameleon, IWR) above uniform sampling.",
+        "Simple, mathematically grounded closed-form ridge predictor + EG ascent avoids black-box RL instability in the outer data-engine loop."
+      ],
+      "limitations": [
+        "Outer-loop optimization requires T=5 full train-evaluate cycles (averaging 10 checkpoints per round on a 20K calibration split), multiplying total training compute.",
+        "Tested only on camera-only imitation planners (TransFuser, DiffusionDrive) without VLAs, world-action models, or RL post-training objectives.",
+        "Assumes a fixed real dataset and a pre-generated 3DGS synthetic pool rather than actively triggering targeted scenario generation on demand."
+      ],
+      "engineering_verdict": "High-leverage data-engine blueprint for AV teams scaling 3DGS simulation: pair structured spatio-temporal scene embeddings with closed-loop cluster reweighting instead of naive synthetic dumps.",
+      "discussion_question": "Can AutoScale's Cluster-GA weights drive on-demand neural scenario generation (like ADV-0) instead of retrieving from a static pre-rendered 384K synthetic pool?"
+    }
+  }
+}

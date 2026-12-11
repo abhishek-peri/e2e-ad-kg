@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/geocotdrive",
+  "generated_from": "https://arxiv.org/html/2610.10390",
+  "slides": {
+    "title": {
+      "title": "Explicit Geometric Chain-of-Thought for Vision-Language-Action in Autonomous Driving",
+      "subtitle": "Think with 2D first, drive with dedicated 3D priors: explicit region grounding and localized geometric token retrieval for VLA planning",
+      "guiding_question": "How can 2D-pretrained driving VLAs acquire precise 3D spatial grounding for planning without flooding the context with redundant global geometry tokens?",
+      "authors": "Xingtai Gui, Yucheng Zhou, Dongqian Guo, Jiahao Gong, Feiyang Tan, Jianbing Shen (University of Macau, Afari Intelligent Drive)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-10-07",
+      "visual_tags": ["Mid-Training", "Geometric CoT", "2D-to-3D Priors", "PlanningGrounding 146K"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autonomous driving actions require metric 3D geometry around nearby hazards, yet pretrained VLMs reason primarily in 2D semantic space.",
+        "Connecting semantic reasoning directly to localized 3D evidence is crucial for collision avoidance and tight spatial constraints."
+      ],
+      "prior_limitations": [
+        "Perception-centric VLAs require expensive 3D object/map annotations and inject category-driven boxes that miss occlusions or conflict zones.",
+        "Global geometric fusion methods (VGGDrive, SpaceDrive, LaST-VLA) inject scene-wide 3D features indiscriminately, diluting attention on decision-critical regions.",
+        "Existing driving QA datasets supervise object attributes or free-form text rather than planning-relevant spatial regions."
+      ],
+      "key_difference": [
+        "Introduces explicit Geometric Chain-of-Thought: VLM first grounds sparse 2D decision-critical regions, then retrieves localized 3D features inside those boxes from a frozen geometric foundation model.",
+        "Curates PlanningGrounding (146K annotations across 5 planning-relevant categories) to supervise decision-critical 2D region grounding before trajectory decoding."
+      ],
+      "figure": {
+        "path": "assets/decks/geocotdrive/fig_1.jpg",
+        "caption": "Fig. 1 — Geometry integration paradigms for VLA: (a) structure-perception fusion, (b) global geometric fusion, vs. (c) GeoCoTDrive's explicit 2D grounding to localized 3D retrieval."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Autoregressively predict 2D planning-relevant bounding boxes, bilinearly sample K localized 3D feature tokens per box from frozen DepthAnythingV3/VGGT, and interleave them into the VLA context to decode the trajectory.",
+      "inputs": "Front-view camera image I, high-level driving command, ego status, and textual prompt X.",
+      "outputs": "Autoregressive sequence of normalized 2D planning-relevant boxes B followed by interleaved 3D geometry tokens Z_B and future ego trajectory tau.",
+      "modules": [
+        "Base VLM (Backbone-Agnostic): LLaVA-1.5-7B (nuScenes, Bench2Drive) or Qwen2.5-VL-3B (NAVSIM) producing 2D decision-critical grounding boxes.",
+        "Frozen Geometric Foundation Model f_geo: Extracts dense spatial feature map G = f_geo(I) using Depth Anything V3 Large or VGGT.",
+        "Region Grid Sampler & Alignment Head: Bilinearly samples a 4x4 grid (K=16 tokens/box) from G per grounded box and projects via MLP f_align into LLM space.",
+        "Interleaved Autoregressive Planner: Appends Z_B directly after predicted 2D boxes to condition autoregressive trajectory tokens (or ORION diffusion head on Bench2Drive)."
+      ],
+      "core_equation": "B ~ P_theta(B | X, I);  Z_B = f_align(Sample(f_geo(I), B));  tau ~ P_theta(tau | X, I, B, Z_B)",
+      "figure": {
+        "path": "assets/decks/geocotdrive/fig_2.jpg",
+        "caption": "Fig. 2 — GeoCoTDrive architecture: VLM grounds critical 2D boxes, samples localized features from a frozen geometry model, and interleaves them before trajectory decoding."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Planning-Relevant Grounding Task: Shifts from category-centric detection to 5 decision-critical categories: road-boundary (37.3%), critical-object (34.2%), dense-object-area (17.7%), conflict-area (6.5%), and occluded-unknown-area (4.4%).",
+        "PlanningGrounding Dataset (146K): Built semi-automatically with Gemini-3.1 prompts + format/human verification across NAVSIM (102K), nuScenes (28K), and Bench2Drive (16K), plus a 0.6K manual test set.",
+        "Localized vs. Global Geometry: 4x4 grid sampling per grounded box beats global injection (87.6 vs. 85.8 PDMS) across both DA3-LARGE (87.6) and VGGT (87.2)."
+      ],
+      "training_stages": [
+        "Stage I — Driving QA Adaptation (3 Epochs, lr=4e-5): Unfreezes vision encoder and LLM for full driving QA training (85.9 PDMS alone).",
+        "Stage II — GeoCoT Joint Training (3 Epochs, lr=2e-5): Freezes vision encoder and geometric foundation model; optimizes LLM + MLP Geometric Aligner with teacher-forced interleaved sequences.",
+        "Inference: Executes 2D grounding, on-the-fly 3D grid sampling/projection, and trajectory decoding sequentially in one autoregressive pipeline."
+      ],
+      "losses": [
+        "Standard autoregressive cross-entropy loss L_AR computed strictly over supervised grounding box tokens and future trajectory tokens.",
+        "User prompt tokens, image placeholders, and interleaved 3D geometry feature tokens are masked out of the loss."
+      ],
+      "figure": {
+        "path": "assets/decks/geocotdrive/fig_3.jpg",
+        "caption": "Fig. 3 — PlanningGrounding semi-automatic pipeline generating 146K region-level annotations across five planning-critical spatial categories."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Val Open-Loop (LLaVA-1.5-7B)", "NAVSIM-v1 navtest (Qwen2.5-VL-3B, Image-Only)", "Bench2Drive Closed-Loop (LLaVA-1.5-7B)", "PlanningGrounding Test (0.6K Manual)"],
+      "key_insights": [
+        "On nuScenes, cuts avg collision rate to 0.11% (0.00/0.07/0.27% at 1-3s) vs. OmniDrive (0.30%), SpaceDrive (0.23%), and LaST-VLA (0.18%) at 0.32m L2.",
+        "On NAVSIM (image-only, 3B VLM), hits 87.6 PDMS (+1.7 over Qwen2.5-VL-3B, +1.8 over global geometry), edging 8B ReCogDrive (86.8) and LaST-VLA (87.3).",
+        "On PlanningGrounding test, achieves 38.93 mIoU and 21.04 R@0.7 vs. OmniDrive (32.30 mIoU / 10.90 R@0.7), and beats ORION/SpaceDrive on Bench2Drive (78.68 DS, 55.42% SR)."
+      ],
+      "table": {
+        "caption": "Cross-Benchmark Planning & Geometry Integration Ablations (Tables 1, 2, 3 & 5)",
+        "headers": ["Method", "NAVSIM PDMS ↑", "nuScenes L2 (1/2/3s) ↓", "nuScenes CR (1/2/3s) ↓", "Bench2Drive DS / SR ↑"],
+        "rows": [
+          ["OmniDrive (LLaVA-7B)", "—", "0.14 / 0.29 / 0.55 m", "0.00 / 0.13 / 0.78%", "—"],
+          ["ORION / SpaceDrive", "—", "0.34 / 0.32 m (Avg)", "0.37% / 0.23% (Avg)", "77.74/54.62% | 78.02/55.11%"],
+          ["ReCogDrive (InternVL3-8B)", "86.8", "—", "—", "—"],
+          ["LaST-VLA (InternVL3-8B)", "87.3", "0.17 / 0.33 / 0.64 m", "0.00 / 0.11 / 0.42%", "—"],
+          ["Baseline (Table 5)", "85.9", "0.16 / 0.32 / 0.58 m", "0.04 / 0.11 / 0.52%", "—"],
+          ["Global Geometry (Table 5)", "85.8", "0.16 / 0.31 / 0.57 m", "0.02 / 0.17 / 0.56%", "—"],
+          ["GeoCoTDrive (Ours)", "87.6", "0.14 / 0.29 / 0.53 m", "0.00 / 0.07 / 0.27%", "78.68 / 55.42%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/geocotdrive/fig_4.jpg",
+        "caption": "Fig. 4 — Action-to-geometry attention visualization: global geometry fusion scatters attention broadly (A), whereas GeoCoT focuses sharply on decision-critical spatial regions (B)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly resolves why indiscriminate global 3D feature fusion underperforms: region-selective retrieval lets 2D VLM reasoning direct where metric 3D geometry matters.",
+        "Backbone- and head-agnostic: delivers consistent safety gains across LLaVA-7B, Qwen2.5-VL-3B, DepthAnythingV3, VGGT, AR trajectory decoding, and diffusion heads.",
+        "PlanningGrounding (146K) provides a targeted, interpretable grounding recipe that outperforms standard perception bounding boxes on safety metrics."
+      ],
+      "limitations": [
+        "Two-phase autoregressive generation (emitting 2D boxes before interrupting to sample/interleave 3D tokens and decode waypoints) adds sequential inference latency.",
+        "Relies on single front-view camera images without multi-view surround geometry or temporal 3D tracking.",
+        "Planning quality is sensitive to grounding box accuracy (perturbed grounding mIoU degrades safety metrics) and stays below specialized RL/diffusion planners on NAVSIM (87.6 vs. 91+)."
+      ],
+      "engineering_verdict": "Smart mid-training mechanism for spatial grounding in driving VLAs: selective region-based 3D feature lookup avoids token bloat—pair with parallel/latent grounding queries to meet real-time budgets.",
+      "discussion_question": "Can we distill GeoCoTDrive's explicit 2D bounding-box generation into parallel learnable spatial queries so localized 3D retrieval happens in a single forward pass?"
+    }
+  }
+}

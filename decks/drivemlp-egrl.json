@@ -1,0 +1,102 @@
+{
+  "node_id": "paper/drivemlp-egrl",
+  "generated_from": "https://arxiv.org/html/2610.29676",
+  "slides": {
+    "title": {
+      "title": "DriveMLP: When Training Strategy Outperforms Model Complexity in Autonomous Driving",
+      "subtitle": "A 2.3M-parameter MLP trained via Expert-Guided RL beats 15x slower generative planners on nuPlan Reactive benchmarks",
+      "guiding_question": "How much of modern closed-loop driving performance comes from complex Transformer/diffusion architectures versus closed-loop expert-guided RL training?",
+      "authors": "Alessandro Canevaro, Julian Schmidt, Hang Yu, Ye Jin, Sajad Marvi, Georg Martius, Julian Jordan (Mercedes-Benz R&D, U. Tübingen, KIT, TUM, U. Freiburg)",
+      "venue": "CoRL 2026",
+      "date": "2026-10-21",
+      "visual_tags": ["Post-Training", "Expert-Guided RL", "Closed-Loop Simplicity", "nuPlan"]
+    },
+    "motivation": {
+      "why_important": [
+        "Reliable closed-loop driving requires recovering from compounding execution errors without sacrificing low-latency onboard inference or scaling complexity.",
+        "Understanding whether closed-loop robustness stems from network capacity or training objective directly determines where AV teams should invest compute."
+      ],
+      "prior_limitations": [
+        "Open-loop imitation learning (PlanTF, PLUTO, Diffusion/Flow Planner) suffers severe covariate shift, causal confusion (ego-state input drops Diffusion Planner ~10 pts), and reactive degradation.",
+        "Standard RL methods (CaRL, GIGAFLOW) demand heavily engineered rule-based rewards or massive simulation budgets to avoid reward hacking.",
+        "Online inverse RL (GAIL, AIRL) struggles with adversarial instability at scale and requires 3x more steps plus discriminator regularization."
+      ],
+      "key_difference": [
+        "Introduces Expert-Guided RL (EGRL): trains standard on-policy PPO/SAC in non-reactive log-replay simulation using a simple speed-normalized exponential expert-trajectory reward.",
+        "Shows a lightweight 2.33M-param DriveMLP with EGRL beats Flow Planner (+3.20 Val14-R) at >15x faster inference (2.76 ms) while using 3–5x less training compute than Diffusion Planner."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Roll out a lightweight permutation-invariant MLP policy in non-reactive log-replay simulation and optimize it with standard PPO/SAC under a speed-normalized exponential distance-to-expert reward.",
+      "inputs": "Ego-centric vectorized map polylines (lanes, traffic lights, route), surrounding dynamic agents, static obstacles, and full ego dynamic state (velocity, acceleration, steering, yaw rate).",
+      "outputs": "Diagonal Gaussian distribution over continuous low-level control commands a_t = (steering, acceleration) in [-1, 1]^2 executed at 1 Hz.",
+      "modules": [
+        "Permutation-Invariant Set Encoders: Dedicated shared-MLP -> mean-pool -> MLP blocks independently encode map, route, agents, static obstacles, and ego dynamics.",
+        "Lightweight Policy & Value MLPs (2.33M total): Concatenate encoder latents into separate MLP policy (diagonal Gaussian control head) and scalar value heads—no Transformers, diffusion, or post-processing.",
+        "Non-Reactive Log-Replay Simulator: Ego obeys vehicle dynamics under policy pi_theta while surrounding agents replay recorded logs, keeping the logged expert path a valid reference target.",
+        "Speed-Normalized Trajectory Reward & Validity Terminations: Combines exponential normalized position + velocity rewards with hard episode terminations (off-road, collision, large expert deviation)."
+      ],
+      "core_equation": "r_t = alpha_3 * exp(-alpha_1 * ||p_ego - p_exp||_2 / (kappa_exp + eps)) + (1 - alpha_3) * exp(-alpha_2 * ||v_ego - v_exp||_2)",
+      "figure": {
+        "path": "assets/decks/drivemlp-egrl/fig_1.jpg",
+        "caption": "Fig. 2 — Non-reactive simulation loop for EGRL: surrounding agents follow recorded logs while the ego policy rolls out dynamically and receives dense deviation-from-expert rewards."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Speed-Normalized Exponential Reward: Dividing positional error delta_t by expert step displacement kappa_exp + eps adapts tolerance to speed; removing normalization collapses Val14-R from 86.51 to 47.58.",
+        "Domain-Validity Terminations: Terminates episodes with fixed penalty r_p upon off-road excursions, collisions, or excessive deviation—defining where log-replay supervision remains causally valid.",
+        "Curing Causal Confusion: Because ego-induced deviations are rolled out online, DriveMLP benefits from ego dynamic state inputs that instead hurt open-loop IL planners.",
+        "Backbone Agnosticism: Replacing open-loop training with EGRL lifts PlanTF (+1.70%), PLUTO w/o refine (+6.78%), and Diffusion Planner's encoder (+3.92%) on Val14-R."
+      ],
+      "training_stages": [
+        "Single-Stage On-Policy EGRL (nuPlan): Train DriveMLP from scratch for 100M steps with PPO (lr=5e-5 cosine decay, batch 512, rollout buffer 98K, gamma=0.7, GAE lambda=0.5, 1 Hz) in ~112 NVIDIA L4 GPU-hours.",
+        "Zero Auxiliary Tricks: Deliberately omits BC pre-training, auxiliary prediction heads, curriculum learning, data augmentation, or rule-based trajectory post-processing.",
+        "Highway-Env Validation: Trains identically using off-policy SAC for 100K steps (lr=3e-4, gamma=0.7), converging 3x faster than AIRL."
+      ],
+      "losses": [
+        "Standard PPO clipped surrogate objective + value regression (nuPlan) or SAC soft actor-critic updates (Highway-Env) optimizing cumulative discounted trajectory-distance reward.",
+        "Reward ablation proves every component matters on Val14-R: Full 86.51 -> w/o speed term 84.92 -> w/o exponential 82.74 -> w/o speed normalization 47.58."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["nuPlan Val14 / Test14 / Test14-Hard (NR & R)", "Highway-Env (Controlled Study)", "Action-Noise & Data-Efficiency Stress Tests"],
+      "key_insights": [
+        "In controlled nuPlan comparisons on the exact same DriveMLP network, EGRL scores 86.51 Val14-R vs. 32.36 BC (+54.15), 58.74 AIRL, and 78.05 BC-RL.",
+        "DriveMLP (2.33M, 2.76 ms on P6000) beats SOTA open-loop IL across all reactive splits—Val14-R 86.51 (+3.20 vs. Flow Planner at 42.31 ms, >15x faster), Test14-Hard-R 74.50 (+4.08), Test14-R 87.06 (+4.13).",
+        "Even a tiny 112K-param DriveMLP hits 82.22 Val14-R (1.86 ms), and DriveMLP strongly outperforms Diffusion Planner under injected action noise and reduced demonstration budgets."
+      ],
+      "table": {
+        "caption": "nuPlan Closed-Loop SOTA, Strategy & Latency Comparison (Tables 1, 3, 5)",
+        "headers": ["Method", "Params ↓", "Latency (P6000) ↓", "Val14-NR / R ↑", "Test14-Hard-R ↑", "Test14-R ↑"],
+        "rows": [
+          ["DriveMLP + BC (Controlled)", "2.33M", "2.76 ms", "53.64 / 32.36", "19.50", "33.01"],
+          ["DriveMLP + AIRL (Controlled)", "2.33M", "2.76 ms", "51.74 / 58.74", "52.09", "61.15"],
+          ["DriveMLP + BC-RL (Controlled)", "2.33M", "2.76 ms", "77.19 / 78.05", "65.35", "77.23"],
+          ["PlanTF (Open-Loop IL)", "2.02M", "8.30 ms", "84.27 / 76.95", "61.61", "79.58"],
+          ["Diffusion Planner (IL)", "6.04M", "72.34 ms", "89.87 / 82.80", "69.22", "82.93"],
+          ["Flow Planner (IL)", "14.27M", "42.31 ms", "90.43 / 83.31", "70.42", "82.93"],
+          ["DriveMLP + EGRL (Ours)", "2.33M", "2.76 ms", "90.38 / 86.51", "74.50", "87.06"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/drivemlp-egrl/fig_2.jpg",
+        "caption": "Fig. 6 — Action-noise stress test: injected perturbations cause Diffusion Planner to collide (a) or miss turns (c), whereas EGRL-trained DriveMLP actively recovers onto the expert path (b, d)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Delivers a sobering scientific result: closed-loop training strategy (+54.15 pts over BC) dwarfs architectural complexity, letting a 2.3M MLP beat 14.3M Flow Planner at >15x lower latency.",
+        "Eliminates both brittle rule-based RL reward engineering and unstable GAN/AIRL discriminators via a three-hyperparameter trajectory-distance reward.",
+        "Trains in just ~112 L4 GPU-hours (3–5x less TFLOPS-normalized compute than Diffusion Planner) while maintaining high data efficiency and action-noise recovery."
+      ],
+      "limitations": [
+        "Operates on object-level vectorized inputs rather than raw camera/LiDAR sensors, so sim-to-real perception transfer remains open.",
+        "Anchored to logged expert quality and requires a non-reactive log-replay dynamics simulator—cannot surpass suboptimal demonstrations or directly optimize multi-modal trajectory heads without adaptation.",
+        "Exhibits failure modes such as overshooting sharp turns, missed short gap acceptance, and late braking under tight reactive interactions."
+      ],
+      "engineering_verdict": "Essential sanity-check baseline for every AV planning team: deploy EGRL closed-loop optimization first before paying the latency tax of multi-step generative planners.",
+      "discussion_question": "Why does non-reactive log-replay EGRL generalize so well to reactive IDM traffic—and where does the ceiling of non-reactive expert-deviation rewards break down in highly interactive urban merges?"
+    }
+  }
+}

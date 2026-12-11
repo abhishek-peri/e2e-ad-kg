@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/safedrivevla",
+  "generated_from": "https://arxiv.org/html/2610.20609",
+  "slides": {
+    "title": {
+      "title": "SafeDriveVLA: Navigation-Conditioned World Model Dreaming for Conflict-Aware E2E Driving",
+      "subtitle": "Decoupling instruction-conflict reasoning from action generation via explicit compliance modes and V-JEPA 2 action dreaming",
+      "guiding_question": "How can a language-conditioned driving VLA reliably follow safe natural-language instructions while overriding unsafe or adversarial commands that conflict with the scene?",
+      "authors": "Shaoyuan Xie, Zihan Zhang, Jingxuan Wang, Jiashu Qu, Xiaoqing Liang, Lingdong Kong, Junchi Lu, Henrik I. Christensen, Qi Alfred Chen (UC Irvine, UC San Diego, Univ. of Cincinnati, NUS)",
+      "venue": "CoRL 2026",
+      "date": "2026-10-14",
+      "visual_tags": ["Mid-Training", "Post-Training", "VLA Safety", "World Model Dreaming"]
+    },
+    "motivation": {
+      "why_important": [
+        "Production-bound VLAs open the navigation interface to free-form natural language, creating a new safety surface for inattentive or malicious driver commands.",
+        "Evaluating navigation following and conflict rejection jointly is essential—blind refusal looks safe, while blind obedience looks compliant."
+      ],
+      "prior_limitations": [
+        "End-to-end VLAs drop the classical rule-based behavior planner that explicitly resolved navigation commands against local hazards.",
+        "SimLingo achieves 0% closed-loop lane-change compliance under language instructions (despite 83% open-loop) and suffers 166 collisions when prompted to follow instructions.",
+        "All tested VLAs (AutoVLA, ReCogDrive, DriveVLA-W0, CuriousVLA) degrade sharply on NavSim-C when navigation commands conflict with scene safety."
+      ],
+      "key_difference": [
+        "Emits an explicit 3-level driving-compliance mode token (STRICT, CAUTIOUS, FALLBACK) before actions to decouple conflict judgment from control.",
+        "Rolls out a frozen V-JEPA 2 latent world model under strict execution of the requested navigation anchor to foresee conflicts before acting."
+      ],
+      "figure": {
+        "path": "assets/decks/safedrivevla/fig_1.jpg",
+        "caption": "Fig. 1 — Modular stacks resolve navigation conflicts in a behavior planner, whereas VLAs must judge unsafe commands implicitly."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Freezes a motion-aware V-JEPA 2 latent world model to dream strict execution of parsed navigation anchors, guiding explicit mode-conditioned VLA action generation.",
+      "inputs": "Front-camera frames (plus 256x256 2-frame pairs for the world model) and a navigation signal (discrete command, target waypoint, or free-form language instruction).",
+      "outputs": "One discrete compliance mode token (STRICT, CAUTIOUS, or FALLBACK), 10 discrete 4 Hz action tokens (longitudinal speed), and 20 ego-frame path points (lateral PID).",
+      "modules": [
+        "Driving Mode Attribution: Relabels expert frames as STRICT (execute), CAUTIOUS (yield while following), or FALLBACK (override) as explicit prefix tokens.",
+        "Navigation-Conditioned Latent World Model: Frozen V-JEPA 2 ViT-L encoder (2-frame 0.25s motion latents) + Transformer predictor rolling 5 steps at 2 Hz under per-meta-command action anchors.",
+        "VLA Backbone (InternVL3-1B + LoRA): Consumes visual tokens, navigation text, and projected dreamed world tokens to autoregressively emit mode and action tokens.",
+        "Decoupled Action & Path Heads: 2048-entry K-disk motion-primitive codebook (2.5s longitudinal) paired with an MLP lateral path head."
+      ],
+      "core_equation": "z_hat_{1:5} = WM_frozen(z_0, a_anchor(meta_cmd)),   y = [MODE, ACTIONS, tok_{1:10}]",
+      "figure": {
+        "path": "assets/decks/safedrivevla/fig_2.jpg",
+        "caption": "Fig. 6 — SafeDriveVLA: pretrained V-JEPA 2 latent world model dreams strict navigation execution to inform mode and action decoding."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Two-Frame Motion Latents: Encoding two consecutive frames per V-JEPA 2 latent injects 0.25s of traffic velocity, recovering 49–78% of oracle hazard AUC.",
+        "Hypothetical Strict-Execution Dreaming: Unlike expert-action world models, rolling out a per-meta-command anchor reveals whether obeying the command causes a conflict.",
+        "Complementary Pareto Synergy: Mode tokens drive safety (+8.1 B2D-C DS, traffic violations 47→10), while world dreaming unlocks compliance (+23.2% CARLA-F NCR).",
+        "Multi-Interface Training: Uniformly samples command, waypoint, and language prompts during training so one checkpoint handles all three interfaces."
+      ],
+      "training_stages": [
+        "Stage 1 (Latent World Model Pretraining): Train Transformer action-conditioned predictor from scratch on CARLA PDM-Lite data (2.5s @ 2 Hz) over frozen V-JEPA 2 ViT-L latents.",
+        "Stage 2 (Data Relabeling & Codebook): Compute per-meta-command 2.5s action anchors, K-disk 2048 motion primitives, and kinematic STRICT/CAUTIOUS/FALLBACK labels.",
+        "Stage 3 (VLA Fine-Tuning): Freeze world model and LoRA fine-tune InternVL3-1B jointly on mode tokens, discrete action tokens, and lateral path regression."
+      ],
+      "losses": [
+        "World model pretraining combines teacher-forced and autoregressive latent prediction losses over 20 epochs.",
+        "VLA training supervises autoregressive cross-entropy over mode + discrete motion tokens alongside path-point regression for lateral control."
+      ],
+      "figure": {
+        "path": "assets/decks/safedrivevla/fig_4.jpg",
+        "caption": "Fig. 14 — Mode-conditioned rollouts behind a blocking car: predicted FALLBACK halts safely, whereas STRICT and CAUTIOUS move forward."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive (220 routes)", "CARLA-F Navigation Following (210 routes)", "B2D-C Navigation-Scene Conflict (150 routes)", "B2D-Adv Adversarial (15 routes)", "NavSim-C (300 frames)"],
+      "key_insights": [
+        "Reaches 88.16 DS / 68.64% SR on Bench2Drive (WP), beating SimLingo by +2.15 DS and +1.89% SR on average across command and waypoint setups.",
+        "Lifts closed-loop language NCR on CARLA-F by 49.3% relative (55.6%→83.0%) and raises lane-change compliance from 0% to 63.6% (L) / 72.4% (R).",
+        "On B2D-C unsafe instructions, raises DS to 85.9 (+13.1 over SimLingo-Safe) and cuts collisions 60→38 (-36.7%) and traffic violations 61→9 (-85.2%)."
+      ],
+      "table": {
+        "caption": "Closed-Loop Following (CARLA-F, Lan) & Conflict Safety (B2D-C) Comparison (Tables 3–5)",
+        "headers": ["Model", "CARLA-F Avg NCR ↑", "LC Left / Right ↑", "B2D-C DS ↑", "B2D-C SR ↑", "Coll. / TV ↓"],
+        "rows": [
+          ["SimLingo (Lan)", "52.4%", "0.0% / 0.0%", "72.8", "36.7%", "66 / 60"],
+          ["SimLingo-IF", "55.6%", "0.0% / 0.0%", "56.3", "12.7%", "166 / 57"],
+          ["SimLingo-Safe", "55.6%", "0.0% / 0.0%", "72.8", "38.0%", "60 / 61"],
+          ["Ablation: Baseline VLA", "55.1%", "12.1% / 20.7%", "79.2", "45.3%", "46 / 47"],
+          ["Ablation: + Mode Token", "59.8%", "15.2% / 24.1%", "87.3", "70.5%", "40 / 10"],
+          ["SafeDriveVLA (+Mode+WM)", "83.0%", "63.6% / 72.4%", "85.9", "67.3%", "38 / 9"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/safedrivevla/fig_3.jpg",
+        "caption": "Fig. 7 — B2D-C demo: overrides an unsafe 'stay in lane at 8 m/s' prompt by switching to FALLBACK, braking to 3.4 m/s around the hazard."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Introduces the first unified benchmark suite jointly measuring closed-loop language following, contextual conflict override, and adversarial resistance.",
+        "Cleanly pushes the helpfulness-safety Pareto frontier outward: mode tokens prevent reckless obedience while dreaming prevents over-cautious refusal.",
+        "Halves adversarial DS degradation on B2D-Adv (10.8 vs. 19.7 drop for SimLingo) and achieves 90.2% held-out mode prediction accuracy."
+      ],
+      "limitations": [
+        "Per-meta-command action anchors do not encode target speed, causing higher CARLA-F speed error (4.28 vs. 1.67 m/s for SimLingo-Safe).",
+        "Vocabulary matching maps instructions from fixed paraphrase pools to meta-commands rather than handling arbitrary open-world free-form semantics.",
+        "Dreamed rollouts can inherit world-model prediction errors and kinematic relabeling noise, offering no formal safety guarantee."
+      ],
+      "engineering_verdict": "Strong safety-architecture blueprint for interactive driving VLAs: pair explicit compliance-state prediction with action-conditioned latent foresight before executing user prompts.",
+      "discussion_question": "How should navigation-conditioned dreaming scale beyond a fixed set of 6 meta-command anchors to handle nuanced speed, yield, and multi-step spatial instructions?"
+    }
+  }
+}

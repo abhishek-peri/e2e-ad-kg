@@ -1,0 +1,98 @@
+{
+  "node_id": "paper/gaia-1",
+  "generated_from": "https://arxiv.org/html/2309.17080",
+  "slides": {
+    "title": {
+      "title": "GAIA-1: A Generative World Model for Autonomous Driving",
+      "subtitle": "9B-parameter multimodal autoregressive world model with DINO-distilled image tokenization and multi-task video diffusion decoding",
+      "guiding_question": "Can self-supervised next-token prediction over semantic video, text, and action tokens learn real-world driving physics, 3D geometry, and controllable futures?",
+      "authors": "Anthony Hu, Lloyd Russell, Hudson Yeo, Zak Murez, George Fedoseev, Alex Kendall, Jamie Shotton, Gianluca Corrado (Wayve)",
+      "venue": "Wayve Tech Report / arXiv 2023",
+      "date": "2023-09-29",
+      "visual_tags": ["Pre-Training", "9B World Model", "DINO VQ-VAE", "Video Diffusion"]
+    },
+    "motivation": {
+      "why_important": [
+        "Anticipating how unstructured real-world traffic evolves in response to ego actions is foundational for safe planning and neural simulation.",
+        "Unsupervised next-token sequence modeling unlocks LLM-style compute and data scaling laws directly from raw fleet driving video."
+      ],
+      "prior_limitations": [
+        "Prior model-based RL world models rely on labeled or simulated data and low-dimensional latents that lack real-world visual fidelity.",
+        "Pure video diffusion models generate visually crisp frames but struggle to learn compact, scalable predictive representations of long-horizon world dynamics.",
+        "Standard pixel-oriented VQ-GAN tokenizers waste world-model capacity on high-frequency textures instead of traffic semantics."
+      ],
+      "key_difference": [
+        "Decouples high-level dynamics from pixel rendering: a 6.5B autoregressive Transformer predicts DINO-distilled semantic tokens, rendered by a 2.6B video diffusion decoder.",
+        "Interleaves text, discrete image, and action tokens (speed, curvature) per timestep for fine-grained multimodal control and out-of-distribution rollouts."
+      ],
+      "figure": {
+        "path": "assets/decks/gaia-1/fig_1.jpg",
+        "caption": "Fig. 1 — GAIA-1 multimodal video rollouts: starting from a video prompt, future scenes can be steered via ego actions (e.g., steer left) or text prompts."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Discretize driving frames with a DINO-regularized VQ autoencoder, predict future interleaved text-image-action tokens via a 6.5B causal Transformer, and render smooth 25 Hz video with a 2.6B diffusion decoder.",
+      "inputs": "Past driving video frames (288x512 @ 6.25 Hz), T5-large text prompt tokens (m=32/step), and ego action scalars (l=2: speed, curvature).",
+      "outputs": "Autoregressively imagined future discrete scene token sequences decoded and temporally upsampled to 25 Hz realistic driving video.",
+      "modules": [
+        "DINO-Distilled Image Tokenizer (0.3B): 2D U-Net VQ autoencoder (D=16) encoding 288x512 frames into 576 tokens (vocab K=8192, ~470x bit compression).",
+        "Multimodal Token Interleaver: Concatenates text (32) + image (576) + action (2) = 610 tokens/step with factorized temporal and spatial positional embeddings (d=4096).",
+        "Autoregressive World Model (6.5B): Causal Transformer predicting next image tokens across T=26 frames (4s @ 6.25 Hz, 15,860 context tokens).",
+        "Multi-Task Video Diffusion Decoder (2.6B): 3D U-Net with factorized spatial-temporal attention rendering frames from tokens and upsampling 6.25 -> 12.5 -> 25 Hz."
+      ],
+      "core_equation": "L_world = -sum_{t=1}^T sum_{i=1}^n log p(z_{t,i} | z_{<t}, z_{t,j<i}, c_{<=t}, a_{<t})"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "DINO Semantic Distillation: Cosine-similarity distillation from frozen DINO forces discrete tokens to group semantic classes (vehicles, road, sky) rather than raw pixel textures.",
+        "Sampling & Scheduled CFG: Uses top-k=50 sampling to match real-image token perplexity (avoiding argmax loops and tail drift) plus token/frame-scheduled CFG and negative prompting.",
+        "Backward Multi-Task Video Decoding: Trains one 3D U-Net across image gen, video gen, AR decoding, and interpolation; decoding backward with 50 DDIM steps reduces horizon flicker."
+      ],
+      "training_stages": [
+        "Dataset Balancing: 4,700h London driving (420M frames @ 25 Hz; 400h geofenced val), balanced via exponent-0.5 inverse-frequency sampling over location, weather, speed, and steering.",
+        "Stage 1 — Tokenizer (4 days, 32x A100): 200k steps (batch 160) with AdamW lr=1e-4, L1/L2/perceptual/GAN/codebook + DINO distillation losses.",
+        "Stage 2 — World Model & Decoder (15 days each): 6.5B Transformer (100k steps, 64x A100, 20/40/40% cond.); 2.6B decoder (300k steps, 32x A100, v-pred)."
+      ],
+      "losses": [
+        "Tokenizer: weighted L1 (0.2) + L2 (2.0) + perceptual (0.1) + GAN (1.0) + L2-normalized codebook (1.0) + DINO cosine similarity (0.1).",
+        "World Model & Decoder: exact autoregressive cross-entropy on next image tokens (world model); weighted L1 (0.1) + L2 (1.0) v-prediction diffusion loss (video decoder)."
+      ],
+      "figure": {
+        "path": "assets/decks/gaia-1/fig_4.jpg",
+        "caption": "Fig. 3(c) — Top-3 PCA RGB projection of DINO-distilled image tokens: discrete codes cluster cleanly by semantic class (vehicles, road, sky) compared to texture-heavy VQ-GAN codes."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["400h Geofenced London Validation Split (Cross-Entropy Scaling Laws)", "Power-Law Extrapolation (0.65M to 6.5B Params)", "Qualitative Multimodal & OOD Action Control"],
+      "key_insights": [
+        "LLM-style power-law scaling f(x)=c+(x/a)^b fitted on 0.65M-650M models (<20x compute) accurately predicts final 6.5B validation cross-entropy, showing non-saturated scaling.",
+        "Demonstrates emergent 3D geometry (pitch/roll over speed bumps), multi-minute coherent rollouts from scratch, and diverse plausible futures from one context.",
+        "Action conditioning extrapolates beyond expert logs (e.g., steering off-lane onto sidewalks) while inducing plausible reactive responses from surrounding agents."
+      ],
+      "table": {
+        "caption": "GAIA-1 Component Architecture, Tokenization & Training Scale (Sections 3, 4 & 6)",
+        "headers": ["Component", "Params", "Resolution / Context", "Training Steps & Batch", "Hardware & Time"],
+        "rows": [
+          ["Image Tokenizer (2D VQ U-Net)", "0.3B", "288x512 -> 576 tok (K=8192)", "200k steps, batch 160", "32x A100 80GB (4 days)"],
+          ["World Model (Causal Transformer)", "6.5B", "T=26 @ 6.25 Hz (15,860 tok)", "100k steps, batch 128", "64x A100 80GB (15 days)"],
+          ["Video Decoder (3D U-Net Diff.)", "2.6B", "T'=7 @ 6.25-25 Hz (50 DDIM)", "300k steps, batch 64", "32x A100 80GB (15 days)"],
+          ["Total System / Fleet Corpus", "~9.4B", "4,700h train / 400h val", "420M London frames", "Power-law verified (0.65M-6.5B)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Establishes the canonical 3-part driving world model recipe: DINO-semantic VQ tokenization + causal multimodal Transformer + diffusion renderer.",
+        "Verifies predictable compute scaling laws for driving world models on geofenced unseen roads, paralleling LLM scaling.",
+        "Unlocks controllable synthetic data generation and counterfactual action rollouts outside the expert driving manifold."
+      ],
+      "limitations": [
+        "Autoregressive token-by-token generation (576 steps/frame) plus 50-step diffusion decoding is far from real-time on-vehicle inference.",
+        "Operates on single front-camera 288x512 video with proprietary London-only data and provides qualitative evaluations rather than standardized closed-loop driving metrics.",
+        "Long rollouts via sliding window and decoupled pixel decoding can still accumulate semantic drift or fine-detail inconsistencies."
+      ],
+      "engineering_verdict": "Foundational pre-training and neural-simulation blueprint: use semantic-distilled tokenization and world-model scaling offline for representation pre-training, rare-scenario synthesis, and counterfactual evaluation.",
+      "discussion_question": "Does predicting DINO-distilled discrete tokens retain enough metric 3D precision for closed-loop planning, or should modern world-action models predict continuous 3D geometric/occupancy states directly?"
+    }
+  }
+}

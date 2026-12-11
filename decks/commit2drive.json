@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/commit2drive",
+  "generated_from": "https://arxiv.org/html/2611.34614",
+  "slides": {
+    "title": {
+      "title": "Commit2Drive: Perception-Grounded Language Decisions as Commitments for Trajectory Planning in Vision-Language-Action Driving Models",
+      "subtitle": "Binding lightweight 0.5B VLA language decisions to trajectories via a kinematic Maneuver Bank and counterfactual consistency losses",
+      "guiding_question": "How can Vision-Language-Action driving models ensure their stated language decisions genuinely control and match their planned trajectories?",
+      "authors": "Zikai Zhang, Hubert P. H. Shum, Toby Breckon (Durham University)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-25",
+      "visual_tags": ["Mid-Training", "VLA", "Language-Action Consistency", "Bench2Drive"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLA driving models promise interpretable decisions, yet interpretability fails if textual reasoning contradicts the vehicle's actual trajectory.",
+        "Safety-critical deployment requires tight semantic coupling so human operators or rule shields can trust and override high-level decisions."
+      ],
+      "prior_limitations": [
+        "Existing VLA models generate language and trajectories in parallel without explicit constraints, causing severe closed-loop say-do contradictions.",
+        "MindDrive's stated speed decision contradicts its planned trajectory on 83.5% of Bench2Drive frames; its 7 speed tokens end only 0.51m apart.",
+        "Training data language labels are rarely verified against future expert trajectories, and RL post-training rewards trajectories while neglecting language."
+      ],
+      "key_difference": [
+        "Formulates language decisions as parameterized commitments (maneuver class + target speed/stop distance) mapped through a kinematic Maneuver Bank.",
+        "Trains on an automated counterfactual decision-action dataset with hinge consistency losses over every admissible decision, slashing say-do gap to 1.8%."
+      ],
+      "figure": {
+        "path": "assets/decks/commit2drive/fig_4.jpg",
+        "caption": "Fig. A2 — Same-scene validation candidates: MindDrive's speed tokens collapse 0.51m apart, whereas Commit2Drive's four decisions separate 8.38m cleanly."
+      }
+    },
+    "method_overview": {
+      "one_liner": "A perception-grounded Decision Expert emits a parameterized maneuver commitment that looks up a kinematic Maneuver Bank code to constrain a shared-backbone Action Expert.",
+      "inputs": "Multi-view camera images encoded by EVA-02-L, rendered perception fact sentences F, navigation instruction L, and current ego speed v_0.",
+      "outputs": "Natural-language commitment c=(d, theta) inside admissible set D_F (stop, slow, keep, accel + target value) and a consistent 3s (6-waypoint) trajectory.",
+      "modules": [
+        "Shared Qwen2-0.5B Backbone with Dual LoRAs: Separates Decision Expert (pi_d) and Action Expert (pi_g) on one lightweight consumer-GPU LLM.",
+        "Perception-Grounded Admissible Filter: Renders detection-head facts F into the prompt to rule out unsafe or illegal commitments (e.g., accel at red light).",
+        "Maneuver Bank: Looks up learnable 64-dim entry E[d], fuses Fourier-encoded target theta and speed v_0 into code z, and decodes nominal speed profile w_hat.",
+        "Decoupled Rule Interface: Because lookup z uses zero LLM hidden states, external traffic-light or TTC rules can directly command the Action Expert without retraining."
+      ],
+      "core_equation": "z = E[d] + psi(d, gamma(theta), gamma(v_0)),  a = g(h_a + f([h_a; z; G(z, v_0); v_0]))",
+      "figure": {
+        "path": "assets/decks/commit2drive/fig_1.jpg",
+        "caption": "Fig. 2 — Commit2Drive overview: Decision Expert emits commitment (d, theta); Maneuver Bank encodes kinematic code z and nominal speed profile w_hat to steer the Action Expert."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Deterministic Trajectory Reader (Phi): Maps any 3s speed profile unambiguously to stop (<0.5 m/s), slow/accel (>1 m/s change), or keep, guaranteeing label-motion agreement.",
+        "Counterfactual Supervision: Re-times the expert path for every alternative decision and checks occupancy-grid collisions and traffic rules to build admissible set D_F.",
+        "VLM Review-and-Refine Pipeline: A blind-reviewer VLM flags hallucinated facts or unsafe alternatives; rule bugs are fixed at the source and regenerated.",
+        "Separable Control Interface: Triggered traffic-light or collision-avoidance rules bypass the LLM Decision Expert (cutting decision latency from 35.5 ms to 5.4 ms)."
+      ],
+      "training_stages": [
+        "Automatic Counterfactual Dataset Generation: Annotates 950 train / 50 val Bench2Drive clips (234,769 train frames, 334,315 admissible counterfactual executions).",
+        "Stage 1 (IL + Consistency): Initialize Action Expert from MindDrive IL checkpoint; LoRA-finetune Decision Expert, then train Maneuver Bank, fusion MLP, and speed branch with L_cons.",
+        "Stage 2 (Online RL): Optimize policy in CARLA closed-loop following MindDrive's online RL recipe on 4x A100 GPUs; evaluate online on one RTX 4090."
+      ],
+      "losses": [
+        "Grounding & Semantic Losses: L_ground = ||w_hat_k - w(a_bar_k)||_1 aligns nominal speed profile; L_sem = [m - rho_k(w_hat_k)]_+ keeps it inside class boundary (margin m=0.3 m/s).",
+        "Execution Consistency Loss: L_exec combines trajectory L1 (lambda_p=3), class-boundary hinge on planned speed w(a_k), and target-value error |Theta(a_k) - theta_k| averaged over all k in D_F."
+      ],
+      "figure": {
+        "path": "assets/decks/commit2drive/fig_2.jpg",
+        "caption": "Fig. 3 — Counterfactual decision-action data pipeline: rule functions generate labels, counterfactual executions, admissible sets, and facts; VLM and humans review and refine."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop (220 Routes)", "Bench2Drive Multi-Ability", "Bench2Drive Dev10 Say-Do Audit"],
+      "key_insights": [
+        "Reaches 78.50 DS, 55.91% SR, and 59.48% Multi-Ability mean using Qwen2-0.5B—beating ORION (72.89 DS) and reproduced MindDrive (+5.26 DS, +9.32% SR).",
+        "Slashes closed-loop longitudinal say-do gap from 83.5% (MindDrive) to 1.8% (0.4% open-loop), with >=99% compliance under forced decision overrides (8.38m trajectory separation).",
+        "Counterfactual data is the single biggest driver in ablations: removing it spikes say-do gap from 2.0% to 25.0% and drops DS by 2.9 points."
+      ],
+      "table": {
+        "caption": "Bench2Drive Performance, Say-Do Consistency & Ablations (Tables 1–3)",
+        "headers": ["Method / Variant", "DS ↑", "SR (%) ↑", "Lon. Say-Do ↓", "Yield Say-Do ↓"],
+        "rows": [
+          ["ORION (Vicuna-7B)", "72.89", "45.83", "—", "23.8%"],
+          ["MindDrive (Qwen2-0.5B, repro.)", "73.24", "46.59", "83.5%", "19.8%"],
+          ["Commit2Drive (IL, w/o Counterfactual)", "73.60", "46.82", "25.0%", "—"],
+          ["Commit2Drive (IL, w/o Maneuver Bank)", "75.20", "48.18", "15.0%", "—"],
+          ["Commit2Drive (IL, full)", "76.50", "50.00", "1.8% (Dev10)", "0.8% (Dev10)"],
+          ["Commit2Drive (Online RL, full)", "78.50", "55.91", "1.8% (IL Dev10)", "0.8% (IL Dev10)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/commit2drive/fig_3.jpg",
+        "caption": "Fig. 4 — Bench2Drive pedestrian crossing (route 11381): MindDrive states 'slow/moderate' while accelerating into the pedestrian; Commit2Drive executes its stated stop."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Directly exposes and solves VLA say-do hypocrisy via counterfactual multi-decision supervision rather than relying on post-hoc prompt alignment.",
+        "Clean architectural decoupling lets certified rule-based safety shields command the neural Action Expert without retraining and with 6.6x lower decision latency.",
+        "Runs closed-loop online on a single RTX 4090 with a lightweight 0.5B LLM while staying competitive with much larger VLAs."
+      ],
+      "limitations": [
+        "Only constrains longitudinal speed commitments (4 discrete classes + scalar target); lateral lane-change or steering commitments are not yet modeled.",
+        "The say-exec gap remains high (52.4% longitudinal) because single-step replanning horizons diverge from actual multi-step closed-loop execution.",
+        "Consistency is learned via soft hinge losses rather than hard inference-time projection, and closed-loop DS gain over MindDrive's published score is modest."
+      ],
+      "engineering_verdict": "Strong blueprint for auditable production VLAs: decoupling symbolic commitments from LLM hidden states lets deterministic safety monitors override neural planners cleanly.",
+      "discussion_question": "Since replanning still leaves a 52.4% say-exec gap even at 1.8% say-do gap, should commitments enforce temporal hysteresis across consecutive control cycles?"
+    }
+  }
+}

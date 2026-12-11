@@ -1,0 +1,91 @@
+{
+  "node_id": "blog/wayve-gaia-world-models",
+  "generated_from": "https://wayve.ai/thinking/scaling-gaia-1/",
+  "slides": {
+    "title": {
+      "title": "Wayve Engineering: Scaling Embodied World Models & Fleet Data Engines for E2E Driving",
+      "subtitle": "Semantic tokenization, targeted urban data curation, and offline neural replay for mapless E2E driving",
+      "guiding_question": "Which tokenization, fleet data-curation, and deployment-boundary choices actually drive scaling for mapless end-to-end driving world models?",
+      "authors": "Wayve Engineering",
+      "venue": "Wayve Engineering Blog",
+      "date": "2024-05-01",
+      "visual_tags": ["Pre-Training", "Mid-Training", "World Model", "Fleet Data Engine", "Mapless E2E"]
+    },
+    "motivation": {
+      "why_important": [
+        "Scaling mapless end-to-end driving across diverse geographies requires both generalizable world-model representations and disciplined edge-case fleet mining.",
+        "Controllable neural world models double as pre-training engines and pre-rollout counterfactual safety simulators."
+      ],
+      "prior_limitations": [
+        "Pixel-level autoregressive video modeling wastes model capacity predicting high-frequency visual noise instead of driving semantics.",
+        "Naive fleet data scaling by accumulating redundant highway miles yields flat capability curves on rare urban edge cases.",
+        "High compute cost of large video world models makes running them directly inside real-time on-vehicle control loops impractical."
+      ],
+      "key_difference": [
+        "Uses semantic VQ-VAE tokenization so autoregressive world models dedicate capacity to meaningful driving structure rather than pixel noise.",
+        "Prioritizes curated urban interaction diversity over raw volume and enforces strict separation between offline world models and lean onboard policies."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Scale mapless E2E driving by pre-training semantic VQ-VAE world models on curated urban fleet edge cases and validating lean onboard policies via offline closed-loop neural replay.",
+      "inputs": "Curated fleet driving streams emphasizing diverse urban interactions, weather/lighting transitions, and rare maneuvers, compressed into semantic VQ-VAE tokens.",
+      "outputs": "Scalable world-model pre-training representations and controllable counterfactual neural replays that harden lean mapless onboard E2E driving policies.",
+      "modules": [
+        "Semantic VQ-VAE Tokenizer — encodes driving frames into discrete semantic tokens, preventing wasted capacity on high-frequency pixel noise.",
+        "Autoregressive Embodied World Model (GAIA) — learns scalable driving dynamics and scene evolution over semantic token sequences.",
+        "Fleet Shadow-Mode Data Engine — mines diverse urban interactions, lighting/weather transitions, and edge-case maneuvers over redundant highway miles.",
+        "Closed-Loop Neural Replay Simulator — generates controllable counterfactual safety scenarios offline before rolling out policy updates to fleets.",
+        "Lean Onboard E2E Policy — compute-efficient mapless driving policy decoupled from heavy offline video world models."
+      ]
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Semantic Tokenization Scaling Lever: Semantic VQ-VAE tokens focus autoregressive modeling on traffic agents and road structure rather than low-level pixel textures.",
+        "Curation Over Raw Mileage: Mining rare urban interactions and weather/lighting shifts delivers steeper performance scaling than bulk highway collection.",
+        "Controllable Counterfactual Replay: Reuses the world model offline to probe safety-critical 'what-if' scenarios before releasing new policies to roads.",
+        "Strict Offline/Onboard Split: Confines compute-heavy video world models to offline pre-training and neural replay while keeping onboard inference lean."
+      ],
+      "training_stages": [
+        "Pre-Training (World Model Scaling): Train semantic VQ-VAE tokenizers and large autoregressive embodied world models on curated multi-condition driving corpora.",
+        "Mid-Training (Fleet Data Engine Iteration): Continuously mine diverse urban edge cases and weather/lighting transitions to improve mapless E2E policies.",
+        "Pre-Rollout Validation (Closed-Loop Neural Replay): Stress-test candidate lean onboard policies on controllable counterfactual scenarios prior to fleet rollout."
+      ],
+      "losses": [
+        "Semantic VQ-VAE discrete representation learning preserving driving-relevant scene semantics while suppressing high-frequency pixel noise.",
+        "Autoregressive next-token sequence prediction capturing long-horizon interactive driving dynamics."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Mapless Cross-Geography Generalization", "Fleet Data Scaling (Curated Urban Edge Cases vs. Highway Volume)", "Pre-Rollout Closed-Loop Neural Replay"],
+      "key_insights": [
+        "Tokenization choice directly governs world-model scaling efficiency—semantic discrete tokens keep model capacity focused on driving semantics.",
+        "Curated scenario diversity (urban interactions, weather/lighting shifts, rare maneuvers) outperforms raw highway mileage volume for E2E scaling.",
+        "Heavy video world-model compute requires strictly decoupling offline pre-training and counterfactual neural replay from lean on-vehicle inference."
+      ],
+      "table": {
+        "caption": "Wayve Engineering Trade-offs: World Model Scaling & Fleet Data Engines",
+        "headers": ["Engineering Lever", "Suboptimal Pattern", "Wayve Production Pattern", "Scaling / Safety Impact"],
+        "rows": [
+          ["Visual Tokenization", "Raw high-frequency pixel prediction", "Semantic VQ-VAE discrete tokenization", "Directs capacity toward driving semantics"],
+          ["Fleet Data Engine", "Scaling redundant highway mileage", "Curated urban, weather & edge-case mining", "Steeper performance gains per training hour"],
+          ["Pre-Rollout Verification", "Open-loop replay without counterfactuals", "Controllable closed-loop neural replay", "Surfaces counterfactual safety gaps pre-rollout"],
+          ["Runtime Architecture", "Onboard video world-model inference", "Offline world model + lean onboard policy", "Meets real-time vehicle compute constraints"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Actionable scaling lessons: semantic tokenization and targeted urban edge-case mining outperform naive raw data and pixel-level scaling.",
+        "Unifies pre-training representations and pre-rollout counterfactual testing under one controllable embodied world-model stack.",
+        "Supports mapless cross-geography generalization without brittle HD-map dependencies."
+      ],
+      "limitations": [
+        "High compute cost of large video world models forces maintaining a strict separation between offline simulation and lean onboard policies.",
+        "Semantic VQ-VAE discretization trades off high-frequency visual detail, requiring care not to lose small safety-critical hazards.",
+        "Counterfactual neural replay reliability depends on world-model physical fidelity when extrapolating to extreme long-tail events."
+      ],
+      "engineering_verdict": "Prioritize semantic tokenization and automated urban edge-case data curation over raw fleet volume, keeping heavy world models strictly offline as pre-trainers and counterfactual simulators.",
+      "discussion_question": "How can teams verify that semantic VQ-VAE tokenizers discard irrelevant pixel noise without erasing fine-grained cues like small road debris or distant pedestrian gestures?"
+    }
+  }
+}

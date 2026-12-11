@@ -1,0 +1,100 @@
+{
+  "node_id": "paper/triplet-incremental-driving-vlm",
+  "generated_from": "https://arxiv.org/html/2611.16727",
+  "slides": {
+    "title": {
+      "title": "From Foundation VLM to Versatile Driving VLM: A Triplet Incremental Training Approach",
+      "subtitle": "Injecting dense metric depth into general VLMs with zero inference overhead and minimal catastrophic forgetting",
+      "guiding_question": "Can off-the-shelf foundation VLMs achieve SOTA 3D driving perception, reasoning, and planning via metric depth supervision alone without intrusive 3D modules or forgetting?",
+      "authors": "Shengtao Wu, Zichao Dong, Weixuan Qiao, Xiaolu Liu, Xin Zhan, Junbo Chen, Jianke Zhu (Zhejiang University, Udeer.AI)",
+      "venue": "CoRL 2026",
+      "date": "2026-11-12",
+      "visual_tags": ["Mid-Training", "Driving VLM", "Metric Depth", "Zero-Overhead"]
+    },
+    "motivation": {
+      "why_important": [
+        "General foundation VLMs already possess strong open-world semantics for driving, needing only dense metric 3D grounding to act safely.",
+        "Preserving general multimodal intelligence during driving adaptation is vital so vehicles handle rare open-world hazards outside rigid training templates."
+      ],
+      "prior_limitations": [
+        "Text-only coordinate QA alignment (e.g., OmniDrive) lacks explicit dense geometric constraints and suffers fragile 3D spatial boundary hallucinations.",
+        "Intrusive external 3D expert branches (e.g., VGGDrive) add heavy inference latency and disrupt clean end-to-end visual backbone optimization.",
+        "Standard driving SFT triggers severe catastrophic forgetting—for example, ReCogDrive drops 34.8 points on general VLM benchmarks (MMMU collapses to 7.6%)."
+      ],
+      "key_difference": [
+        "Attaches a transient 30M-param DPT metric-depth head to the vision encoder during training and discards it completely at deployment for zero overhead.",
+        "Pairs dense depth supervision with off-policy logit-level KL distillation from a frozen twin VLM using automatically built (image, depth, QA) triplets."
+      ],
+      "figure": {
+        "path": "assets/decks/triplet-incremental-driving-vlm/fig_1.jpg",
+        "caption": "Fig. 1 — Driving VLM paradigms: text-only tuning (a) vs. heavy external 3D expert fusion (b) vs. zero-overhead Triplet Incremental Training (c)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Jointly fine-tune an InternVL3.5-4B backbone with a deployment-discarded DPT metric-depth head on the vision encoder and logit-level KL anchoring from a frozen twin VLM.",
+      "inputs": "170k automatically constructed (driving image I, dense metric depth D, self-generated QA pair P) triplets plus official driving QA data.",
+      "outputs": "Single unmodified InternVL3.5-4B backbone supporting 3D spatial probing, driving language reasoning, vision-only planning, and general multimodal QA.",
+      "modules": [
+        "Automated Triplet Synthesizer — runs Prompt Depth Anything guided by projected sparse LiDAR for dense metric depth D, and base VLM for self-aligned QA pairs P.",
+        "Primary VLM Stream (Trainable) — unfrozen InternViT visual encoder + LLM adapting directly to downstream driving QA and geometric gradients.",
+        "Auxiliary Depth Stream (Transient) — 30M DPT head tapping InternViT stages 4, 8, 16, 24 to predict metric depth [0.5, 80] m; discarded at inference.",
+        "Frozen Twin VLM Stream — static copy of pretrained InternVL3.5-4B anchoring response token logits via off-policy KL divergence."
+      ],
+      "core_equation": "L = alpha * L_depth(SiLog, lambda=0.85) + beta * L_KD(P_twin || P_prim) + gamma * L_CE  (alpha=0.25, beta=0.20, gamma=1.0)",
+      "figure": {
+        "path": "assets/decks/triplet-incremental-driving-vlm/fig_2.jpg",
+        "caption": "Fig. 2 — Tri-stream Triplet Incremental Training architecture combining trainable primary VLM, transient visual depth head, and frozen twin KL regularizer."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Vision-Side Geometric Carving: Placing the DPT head on InternViT (bypassing the LLM) embeds dense 3D geometry directly into low-latency visual features.",
+        "Self-Aligned Distillation Anchor: Generating QA triplets with the original VLM keeps KL targets on its native language manifold, preventing semantic collapse.",
+        "Masked-Prompt Logit KL: Computes token-level KL strictly over response tokens while masking prompt tokens so general reasoning stays intact.",
+        "Zero-Overhead Deployment: Both the 30M DPT depth head and frozen twin VLM vanish after training, leaving the base 4B VLM architecture unchanged."
+      ],
+      "training_stages": [
+        "Stage 1 (Depth Head Warmup): Freeze the foundation VLM and initialize the 30M DPT depth head using SiLog loss on dense metric depth targets.",
+        "Stage 2 (Tri-Stream Joint Adaptation): Unfreeze primary InternVL3.5-4B and train jointly for 2 epochs on 170k triplets + driving QA (16x A100 80GB, AdamW, lr 2e-5).",
+        "Stage 3 (Downstream Deployment): Discard depth head and twin; run adapted VLM directly for language QA or train lightweight heads on frozen features."
+      ],
+      "losses": [
+        "Scale-Invariant Logarithmic (SiLog) depth loss (alpha=0.25, lambda=0.85) enforcing relative geometry and absolute metric scale within [0.5, 80] m.",
+        "Off-policy logit-level KL distillation loss (beta=0.20) against the frozen twin VLM plus standard autoregressive cross-entropy driving task loss (gamma=1.0)."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes 3D Probing (Depth & PETR Detection)", "OmniDrive & nuInstruct Driving QA", "NAVSIM Vision-Only Planning", "General VLM Suite (MMMU, MMStar, POPE, OCRBench, ScienceQA)"],
+      "key_insights": [
+        "Frozen-backbone probing jumps from 77.2% to 80.6% delta_1 depth and 34.7% to 38.1% 3D detection mAP, beating OmniDrive (35.4%) and full PETR (37.8%).",
+        "Vision-only NAVSIM planning reaches 89.10 PDMS (NC 98.70%, TTC 95.80%), beating LiDAR TransFuser (83.88) and DiffusionDrive (88.10) and rivaling 8B ReCogDrive (89.60).",
+        "Retains 73.2 vs. 73.6 general VLM average (-0.3 drop), whereas w/o KL collapses to 21.8 and ReCogDrive drops 34.8 points to 39.5."
+      ],
+      "table": {
+        "caption": "Cross-Paradigm Comparison & Objective Ablation on InternVL3.5-4B (Tables 2, 4, 5 & 6)",
+        "headers": ["Model / Variant", "3D Det mAP ↑", "OmniDrive Avg ↑", "NAVSIM PDMS ↑", "General VQA Avg ↑"],
+        "rows": [
+          ["InternVL3.5-4B Baseline (SFT only)", "34.7", "54.47", "83.30", "21.5"],
+          ["SFT + L_depth (w/o KL)", "38.2", "56.79", "86.42", "21.8"],
+          ["SFT + L_KD (w/o Depth)", "34.9", "56.27", "84.56", "71.0"],
+          ["ReCogDrive (InternVL3-8B, ref)", "—", "—", "89.60", "39.5 (-34.8)"],
+          ["Ours-4B (SFT + L_depth + L_KD)", "38.1", "57.15", "89.10", "73.2 (-0.3)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly disproves the need for bulky 3D expert adapters: transient metric depth supervision unlocks 3D perception and planning with zero deployment overhead.",
+        "Solves the driving-VLM forgetting crisis, maintaining near-native MMMU/MMStar/ScienceQA scores while setting SOTA on OmniDrive and nuInstruct.",
+        "Single 4B adapted checkpoint generalizes across 3D perception, driving language reasoning, and vision-only planning via lightweight task heads."
+      ],
+      "limitations": [
+        "Evaluated exclusively on offline real-world datasets and non-reactive NAVSIM; fully interactive closed-loop simulation remains untested.",
+        "Triplet depth generation relies on sparse LiDAR-prompted Prompt Depth Anything during offline dataset construction.",
+        "Training requires holding both the trainable VLM and a frozen twin VLM in memory (16x 80GB A100s for 2 epochs)."
+      ],
+      "engineering_verdict": "Compelling mid-training recipe for production driving VLMs: inject metric depth via a disposable visual head and anchor logits with a frozen twin to keep zero runtime overhead and full open-world competence.",
+      "discussion_question": "Does implicit metric-depth alignment inside a single-frame VLM vision encoder hold up under multi-camera temporal occlusion in reactive closed-loop traffic?"
+    }
+  }
+}

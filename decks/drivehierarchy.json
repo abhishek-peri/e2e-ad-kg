@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/drivehierarchy",
+  "generated_from": "https://arxiv.org/html/2609.31814",
+  "slides": {
+    "title": {
+      "title": "DriveHierarchy: A Benchmark for Diagnosing VLM Driving Capabilities from Open-Loop Understanding to Closed-Loop Execution",
+      "subtitle": "A four-rank cognitive hierarchy linking 76.8K open-loop VQA pairs to 100 interactive CARLA–SUMO closed-loop driving scenarios",
+      "guiding_question": "How are VLM perception, contextual memory, and mental reasoning capabilities structured, how do they relate to closed-loop driving, and can diagnosing deficits guide targeted SFT?",
+      "authors": "Chengkai Xu, Jiaqi Liu, Yicheng Guo, Peng Hang, Jian Sun (Tongji University, UNC Chapel Hill)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-09-25",
+      "visual_tags": ["Benchmark", "VLM Diagnosis", "Open-to-Closed Loop", "CARLA-SUMO"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLM-based E2E drivers entangle perception, multi-view temporal memory, forecasting, and action inside one backbone, making flat aggregate scores opaque.",
+        "Knowing which specific open-loop cognitive weakness causes closed-loop crashes lets teams target SFT data instead of blindly scaling."
+      ],
+      "prior_limitations": [
+        "Open-loop driving QA benchmarks (DriveLM, LingoQA, DriveBench) bundle heterogeneous skills into flat task scores with little diagnostic structure.",
+        "Closed-loop suites (Bench2Drive, SafeBench) measure route completion and collisions but cannot isolate whether failures stem from grounding, memory, or reasoning.",
+        "Existing evaluations rarely verify whether open-loop sub-capabilities predict closed-loop driving or transfer under targeted fine-tuning."
+      ],
+      "key_difference": [
+        "Decomposes VLM driving into four cognitive-science-inspired ranks (R1 Perceptual Grounding, R2 Contextual Memory, R3 Mental Reasoning, R4 Closed-Loop Execution).",
+        "Uses correlation-aware subtask weighting and validates actionable diagnosis: open-loop weak-set SFT on Qwen3-VL(8B) boosts unseen R4 closed-loop scores 8.9x."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Organize 76,798 multi-dataset VQA pairs across three progressive open-loop ranks (R1–R3) paired with 100 interactive real-road CARLA–SUMO closed-loop scenarios (R4) and correlation-aware scoring.",
+      "inputs": "Single images, synchronized 6-camera frames, or short temporal clips with task-specific queries (R1–R3); 800x450 front-view, BEV context, and navigation cues at 4 Hz (R4).",
+      "outputs": "Bounded [0,100] subtask/rank capability profiles with correlation-weighted overall open-loop score (R1–R3) and multiplicative closed-loop score S_R4 (R4).",
+      "modules": [
+        "R1 — Perceptual Grounding (8 tasks): Single-frame object/hazard existence, counting, state recognition, metric & referred distance estimation, visual grounding, and situation description.",
+        "R2 — Contextual Memory (4 tasks): Synchronized 6-camera overlap-deduplicated counting, temporal clip counting, dynamic state-change tracking, and pairwise spatial relations.",
+        "R3 — Mental Reasoning (2 tasks): Future traffic-participant outcome prediction (multiple choice) and temporal frame-sequence ordering.",
+        "R4 — Closed-Loop Execution (100 scenarios): CARLA ego physics + SUMO background traffic on a real-world road network across 10 urban interaction families."
+      ],
+      "core_equation": "S_R4 = S_route * S_safety * S_eff;   Rank Budget R1 : R2 : R3 = 3 : 3 : 4 (uniqueness-weighted)",
+      "figure": {
+        "path": "assets/decks/drivehierarchy/fig_1.jpg",
+        "caption": "Fig. 1 — DriveHierarchy overview: four progressive capability ranks spanning R1 Perceptual Grounding, R2 Contextual Memory, R3 Mental Reasoning, and R4 Closed-Loop Execution."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Multi-Dataset Curation & Filtering: Integrates nuScenes, nuPlan, NAVSIM, DriveLM, DriveBench, LingoQA, and DRAMA into 76,798 full QA pairs (84,279 frames) and a 14,000-QA refined eval suite (31,945 frames).",
+        "Correlation-Informed Weighting: Freezes subtask weights from initial Spearman correlations so tightly coupled tasks (e.g., nearest/referred distance, rho=0.961) do not double-count, while unique skills carry higher weight.",
+        "Multiplicative R4 Scoring: Combines normalized route progress, infraction/lane-keeping safety, and trajectory efficiency multiplicatively so reckless progress cannot mask unsafe driving.",
+        "Benchmark-Guided SFT Protocol: Identifies largest task-wise deficits relative to SOTA for Qwen3-VL(8B), applies LoRA SFT (r=8, alpha=32, lr=1e-4 on 4x A800) strictly on open-loop weak sets, and measures zero-shot R4 transfer."
+      ],
+      "training_stages": [
+        "Unified Zero-Shot Evaluation: Evaluates 15 VLMs (13 generalists from 2B to 78B + 2 driving-specialized models) at T=0.0 across R1–R3 and 4 Hz R4 closed-loop rollouts.",
+        "Targeted Open-Loop Adaptation (Case Study): Applies LoRA SFT on Qwen3-VL(8B) using individual weak groups (R1, R2, R3_1) or joint weak set (B+ALL) with zero R4 supervision.",
+        "Cross-Rank Transfer Verification: Quantifies both non-target open-loop spillover and downstream closed-loop R4 improvement."
+      ],
+      "losses": [
+        "Open-loop benchmark scores map each tuple (x_i, q_i, y_i) to bounded [0,100] accuracy/IoU/metric-error/learned-judge scores aggregated by frozen uniqueness weights.",
+        "Diagnostic LoRA SFT uses standard supervised next-token fine-tuning strictly on benchmark-selected open-loop QA pairs (zero RL or closed-loop supervision)."
+      ],
+      "figure": {
+        "path": "assets/decks/drivehierarchy/fig_4.jpg",
+        "caption": "Fig. 3 — R4 CARLA–SUMO co-simulation platform built on a real-world road network with interactive scenario editing across 10 urban interaction families."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["DriveHierarchy R1–R3 Open-Loop (14K QA, 15 VLMs)", "DriveHierarchy R4 Closed-Loop (100 CARLA–SUMO Scenarios)", "Benchmark-Guided SFT Transfer (Qwen3-VL-8B)"],
+      "key_insights": [
+        "Open-loop ranks predict closed-loop R4 meaningfully but imperfectly: Spearman rho with R4 is 0.664 (R1), 0.596 (R2), and 0.418 (R3), showing grounding and memory remain the primary bottlenecks.",
+        "Generalist VLMs outperform driving-specialized VLMs in balanced coverage: Gemma-3-it(27B) leads R4 (12.619) and Qwen2.5-VL(72B) leads R1–R3 (54.47, R4 9.366), while DA-DriveLM(4B) collapses on R4 (0.017).",
+        "Open-loop-only weak-set SFT on Qwen3-VL(8B) yields positive cross-task spillover and lifts unseen R4 closed-loop score from 0.902 to 4.943 (+R1), 5.171 (+R2), 4.595 (+R3_1), and 8.021 (+7.119, B+ALL)."
+      ],
+      "table": {
+        "caption": "Open-Loop (R1–R3), Closed-Loop (R4) & Benchmark-Guided SFT Transfer (Tables 1, 2, 4)",
+        "headers": ["Model / SFT Variant", "Category", "Open-Loop Avg ↑", "Closed-Loop R4 ↑", "Key Takeaway"],
+        "rows": [
+          ["Qwen2.5-VL (72B)", "Generalist", "54.47", "9.366", "Best overall open-loop coverage"],
+          ["Gemma-3-it (27B)", "Generalist", "49.53", "12.619", "Best zero-shot R4 closed-loop"],
+          ["Qwen3-VL (32B)", "Generalist", "49.64", "3.452", "Strong open-loop; lags on R4"],
+          ["MiniCPM-V-4.5 (9B)", "Generalist", "45.50", "5.405", "Strong 9B distance & R4"],
+          ["ReasonDrive (7B) / DA-DriveLM (4B)", "Driving VLM", "Weaker coverage", "4.201 / 0.017", "Narrow local specialization"],
+          ["Qwen3-VL (8B) Baseline", "SFT Base", "45.09", "0.902", "Severe R1_3 & R4 deficits"],
+          ["Qwen3-VL (8B) + Weak-Set SFT (B+ALL)", "Guided SFT", "65.98 (+20.88)", "8.021 (+7.119)", "8.9x R4 gain, zero R4 training"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/drivehierarchy/fig_3.jpg",
+        "caption": "Fig. 2(c) — Scenario allocation across 100 R4 closed-loop urban interaction scenarios (pedestrians, obstacles, intersections, merging, yielding, roundabouts)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Establishes empirically that lower- and mid-level grounding/memory (R1 rho=0.664, R2 rho=0.596) currently dominate VLM closed-loop driving success over abstract R3 reasoning.",
+        "Proves benchmark diagnostics are actionable: repairing open-loop weak spots via LoRA SFT transfers 8.9x into unseen closed-loop execution without training on R4.",
+        "Correlation-aware weighting avoids rewarding redundant perception variants while exposing distinct capability profiles even among size-matched 8B–12B VLMs."
+      ],
+      "limitations": [
+        "Even the strongest zero-shot VLM scores only 12.619 on the strict multiplicative R4 scale, indicating raw VLMs outputting low-level 4 Hz control remain far from deployment-ready.",
+        "Only two driving-specialized VLMs (DA-DriveLM-4B, ReasonDrive-7B) are evaluated—modern VLA planners with dedicated diffusion/action experts are not benchmarked.",
+        "R4 relies on game-engine CARLA–SUMO rendering (800x450 front view + BEV), leaving sim-to-real visual gap unaddressed."
+      ],
+      "engineering_verdict": "High-leverage diagnostic ladder for VLM mid-training: profile R1–R3 deficits first and prioritize perceptual grounding and spatio-temporal memory data before tuning high-level CoT.",
+      "discussion_question": "Would dedicated continuous action heads (VLA decoders) alter the R1 > R2 > R3 correlation hierarchy, or is perceptual grounding still the true bottleneck for end-to-end VLAs?"
+    }
+  }
+}

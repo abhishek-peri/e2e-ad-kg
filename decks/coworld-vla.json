@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/coworld-vla",
+  "generated_from": "https://arxiv.org/html/2605.10426",
+  "slides": {
+    "title": {
+      "title": "CoWorld-VLA: Thinking in a Multi-Expert World Model for Autonomous Driving",
+      "subtitle": "Factorizing VLA latent CoT into semantic, geometric, dynamic, and ego-trajectory expert tokens to guide a hierarchical diffusion planner",
+      "guiding_question": "How can VLA driving models distill complementary semantic, 3D geometric, and video-dynamic world knowledge into explicit latent conditions for continuous trajectory diffusion?",
+      "authors": "Minqing Huang, Yujiao Xiang, Zihan Liang, Jiajie Huang, Jingqi Wang, Yuheng Zhou, Zhi Xu, Feiyang Tan, Hangning Zhou, Mu Yang, Gong Chen (SEU, TJU, Afari, UESTC, SJTU, BUPT)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-05-11",
+      "visual_tags": ["Mid-Training", "Multi-Expert World Model", "Latent CoT", "Diffusion VLA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safe urban planning simultaneously requires understanding traffic-agent intent, 3D road geometry, future temporal dynamics, and ego kinematic goals.",
+        "Bridging world modeling and action generation inside a single VLA promises stronger spatial grounding without costly multi-sensor stacks."
+      ],
+      "prior_limitations": [
+        "Direct VLA action heads omit intermediate reasoning, forcing perception, prediction, and planning into one entangled step.",
+        "Textual Chain-of-Thought adds high decoding latency and strips away continuous spatiotemporal structure needed for precise vehicle control.",
+        "Single-modality RGB world models miss 3D geometry and typically act only as auxiliary training losses rather than inference-time planning conditions."
+      ],
+      "key_difference": [
+        "Constructs a four-expert Latent CoT inside Qwen3-VL supervised by frozen V-JEPA (semantic), VGGT (3D geometry), Wan2.2 (dynamics), and ego trajectories.",
+        "Introduces a Hierarchical Multi-Expert Fusion (HMEF) two-stream diffusion planner that directly denoises trajectories conditioned on all four expert tokens."
+      ],
+      "figure": {
+        "path": "assets/decks/coworld-vla/fig_1.jpg",
+        "caption": "Fig. 1 — VLA reasoning paradigms: direct mapping (a), textual CoT (b), single-world latent reasoning (c), and CoWorld-VLA's multi-expert Latent CoT (d)."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Align four specialized VLM expert tokens with V-JEPA, VGGT, Wan2.2, and trajectory supervision, then fuse them with scene context inside a 10-step two-stream diffusion planner.",
+      "inputs": "Single front-view camera frame o_t, navigation command, ego pose history, velocity, acceleration, and four learnable expert action tokens.",
+      "outputs": "Continuous future ego trajectory A_{t+1:t+T} (x, y, heading) fused across expert-conditioned diffusion branches, plus optional future video rollouts.",
+      "modules": [
+        "Action-Conditioned Video DiT (Wan2.2-5B): Pre-trained via future-only flow matching on NuPlan to provide dynamic world supervision.",
+        "Multi-Expert VLM Reasoner (Qwen3-VL-2B): Produces contextual states H_ctx plus four expert tokens (H_sem, H_geo, H_dyn, H_traj) forming a planning-oriented Latent CoT.",
+        "Perceiver Scene Compressor: Compresses VLM scene context plus current-frame frozen V-JEPA and VGGT tokens into a fixed latent set C for fast denoising.",
+        "Hierarchical Multi-Expert Fusion (HMEF) Planner: Two-stream denoiser runs joint self-attention between clean scene tokens C and noisy per-expert action tokens R, fusing predictions with learned softmax weights alpha."
+      ],
+      "core_equation": "p_theta(A_{t+1:t+T} | o_t, c_t, Z),  Z = {H_sem, H_geo, H_dyn, H_traj};  A_bar = sum_e alpha_e A_hat_e",
+      "figure": {
+        "path": "assets/decks/coworld-vla/fig_2.jpg",
+        "caption": "Fig. 2 — CoWorld-VLA three-stage pipeline: Stage 1 video DiT pre-training, Stage 2 multi-expert VLM alignment, and Stage 3 HMEF diffusion planning."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Complementary Multi-Teacher Alignment: Extracts pooled future-frame targets from frozen V-JEPA (semantics) and VGGT (3D geometry) while injecting H_dyn into Wan2.2 for flow-matching future video generation.",
+        "Zero Future Leakage at Inference: At deployment, only current front-view image o_t and prompt c_t enter the VLM; Wan2.2 is completely dropped for trajectory planning.",
+        "Per-Expert Denoising + Softmax Fusion: Each expert branch predicts a clean normalized trajectory A_hat_e via joint attention with scene tokens C, then combines via learned weights alpha.",
+        "Logit-Normal Conditional Diffusion: Perturbs normalized ground-truth actions A_tau = (1-tau)eps + tau*A^norm and achieves optimal accuracy-latency balance at 10 inference steps."
+      ],
+      "training_stages": [
+        "Stage 1 (Video World Model Pre-Training): Train Wan2.2-5B with future-segment flow matching conditioned on clean history latents and structured scene/speed/nav/trajectory text prompts on NuPlan.",
+        "Stage 2 (Multi-Expert VLM Fine-Tuning): Fine-tune Qwen3-VL-2B on NAVSIM v1 jointly optimizing Wan dynamics (w=1.0), JEPA semantics (w=0.1), VGGT geometry (w=0.1), and trajectory MSE (w=1.0).",
+        "Stage 3 (HMEF Planner Training): Freeze VLM, V-JEPA, and VGGT encoders (drop Wan2.2) and train the two-stream HMEF diffusion head on NAVSIM v1."
+      ],
+      "losses": [
+        "Stage 2 Total Loss: L_total = w_dyn*L_flow + w_sem*(SmoothL1 + cosine) + w_geo*MSE(VGGT) + w_traj*MSE(waypoints).",
+        "Stage 3 Action Loss: L_act = (1/N_e) sum_e ||A_hat_e - A^norm||_2^2 + lambda_fusion * ||A_bar - A^norm||_2^2."
+      ],
+      "figure": {
+        "path": "assets/decks/coworld-vla/fig_3.jpg",
+        "caption": "Fig. 3 — Future scene generation: Stage 2 multi-expert VLM conditioning preserves turning direction and lane layout far better than Stage 1 text-conditioned Wan2.2."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest (Single-Frame Camera)", "NAVSIM v2 navtest", "NAVSIM Future Video FVD"],
+      "key_insights": [
+        "Reaches 90.0 PDMS on NAVSIM v1 (99.1 NC, 97.0 DAC, 96.5 TTC, 84.0 EP) using only a single front-camera frame and no RL, beating multi-frame C&L DiffusionDrive (88.1) and WoTE (88.3).",
+        "Each expert adds complementary VLM-only gain: EgoT (83.7) -> +Geo (85.1) / +Sem (85.2) -> Full 4 Experts (88.7, +5.0), then HMEF adds +1.3 to 90.0.",
+        "Injecting H_dyn into Wan2.2 achieves 32.7 FVD on NAVSIM (vs. 142.6 DrivingGPT, 227.5 SVD), and 10 denoising steps outperform both 5 (89.5) and 20 (89.7) steps across 6 seeds (89.96–90.00)."
+      ],
+      "table": {
+        "caption": "NAVSIM v1 Comparison & Multi-Expert / Planner Ablations (Tables 1, 4, 5)",
+        "headers": ["Method / Variant", "Sensors / Frames", "NC ↑", "DAC ↑", "EP ↑", "PDMS ↑"],
+        "rows": [
+          ["DiffusionDrive (CVPR'25)", "C & L / Multi", "98.2", "96.2", "82.2", "88.1"],
+          ["WoTE (ICCV'25)", "C & L / Multi", "98.5", "96.8", "81.9", "88.3"],
+          ["DriveLaW (CVPR'26)", "C / Multi", "99.0", "97.1", "81.3", "89.1"],
+          ["ReCogDrive (w/o RL, ICLR'26)", "C / 1-frame", "98.1", "94.7", "80.9", "86.5"],
+          ["CoWorld-VLA (EgoT only, VLM)", "C / 1-frame", "97.7", "92.7", "78.5", "83.7"],
+          ["CoWorld-VLA (Full Experts, VLM)", "C / 1-frame", "98.4", "96.5", "82.3", "88.7"],
+          ["CoWorld-VLA (Full + HMEF, Ours)", "C / 1-frame", "99.1", "97.0", "84.0", "90.0"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/coworld-vla/fig_4.jpg",
+        "caption": "Fig. 4 — Planning progression: Stage 3 HMEF diffusion refines Stage 2's coarse directional predictions into tighter lane-keeping and turning trajectories."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Provides clean empirical proof via factorial ablations that semantic (V-JEPA), 3D geometric (VGGT), and dynamic (Wan) priors are genuinely non-redundant for planning.",
+        "Drops the heavy 5B Wan video generator completely at planning inference while retaining its learned dynamic representation inside VLM tokens.",
+        "Achieves 90.0 PDMS from a single front camera frame without LiDAR, temporal stacks, or RL post-training."
+      ],
+      "limitations": [
+        "Heavy three-stage multi-teacher training overhead (Wan2.2-5B + V-JEPA + VGGT + Qwen3-VL-2B), and frozen V-JEPA/VGGT encoders still run online during Stage 3 inference.",
+        "Currently restricted to single front-view camera inputs, limiting surround-view awareness during complex urban merges or unprotected turns.",
+        "Evaluated on open-loop/pseudo-closed-loop NAVSIM without closed-loop reactive RL or latency benchmarks reported in the main text."
+      ],
+      "engineering_verdict": "Strong mid-training recipe for distilling multi-foundation priors into compact VLA tokens; pair with feature caching, online encoder distillation, and multi-camera fusion before deployment.",
+      "discussion_question": "Since V-JEPA and VGGT encoders remain active during HMEF inference, how much of the +1.3 PDMS gain from HMEF comes from current-frame teacher features versus the VLM's future-aligned expert tokens?"
+    }
+  }
+}

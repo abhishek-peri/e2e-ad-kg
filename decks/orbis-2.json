@@ -1,0 +1,104 @@
+{
+  "node_id": "paper/orbis-2",
+  "generated_from": "https://arxiv.org/html/2607.15898",
+  "slides": {
+    "title": {
+      "title": "Orbis 2: A Hierarchical World Model for Driving",
+      "subtitle": "Two-level abstract-to-detail flow-matching world model with diffusion-forcing pretraining for stable long-horizon rollouts",
+      "guiding_question": "How can a driving world model preserve sharp visual fidelity while learning rich semantic-spatial representations that stay stable over long horizons?",
+      "authors": "Sudhanshu Mittal, Arian Mousakhan, Silvio Galesso, Karim Farid, Johannes Dienert, Rajat Sahay, Muhammad Ali, Thomas Brox (University of Freiburg)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-07-17",
+      "visual_tags": ["Pre-Training", "Hierarchical World Model", "Diffusion Forcing", "Flow Matching"]
+    },
+    "motivation": {
+      "why_important": [
+        "World models must forecast both long-horizon traffic structure and crisp visual frames to support closed-loop simulation and planning.",
+        "Strong internal semantic and geometric representations predict long-horizon rollout stability better than short-horizon perceptual fidelity alone."
+      ],
+      "prior_limitations": [
+        "Single-scale video world models (Vista, GEM, Epona, Cosmos-v2.5) roll out frame-by-frame, accumulating drift over extended horizons.",
+        "Reconstruction-driven pixel latents spend capacity on high-frequency textures while starving coarse semantic and spatial scene dynamics.",
+        "Standard teacher forcing only trains on clean ground-truth context, causing exposure bias and weak internal scene representations."
+      ],
+      "key_difference": [
+        "Factorizes prediction across two abstraction and temporal scales: a 2 Hz DINOv2-aligned abstract predictor guiding a 10 Hz pixel-detail generator.",
+        "Pretrains the abstract predictor with diffusion forcing and fine-tunes with teacher forcing, combining rich representations with stable rollouts."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Forecasts coarse 2 Hz scene subgoals in a compact 16-dim DINOv2-aligned latent space to condition a 10 Hz flow-matching detail generator.",
+      "inputs": "Front-camera driving video at 512x288 (5 strided frames at 2 Hz for high-level; 5 frames at 10 Hz for low-level) plus planar ego trajectory.",
+      "outputs": "Autoregressive 10 Hz future driving video rollouts and semantic-geometric abstract latent forecasts.",
+      "modules": [
+        "Abstract Tokenizer (86M ViT + 91M CNN): Compresses frames into 16-dim latents aligned to frozen DINOv2-B with weak pixel regularization.",
+        "Detail Tokenizer: Separate hybrid VQGAN tokenizer preserving pixel-aligned textures and precise short-horizon motion.",
+        "High-Level Abstract Predictor (512M ST-Transformer): Operates at 2 Hz (3s context) via flow matching, conditioned on steering via adaLN.",
+        "Low-Level Detail Predictor (555M ST-Transformer): Generates 5 frames at 10 Hz conditioned on short context and the abstract subgoal."
+      ],
+      "core_equation": "z_hat_{N+k} = F_H(Z_N^k, a_N),   x_hat_{N+1:N+k} = F_L(x_{N-m:N}, z_hat_{N+k})",
+      "figure": {
+        "path": "assets/decks/orbis-2/fig_1.jpg",
+        "caption": "Fig. 1 — Orbis 2 architecture: 2 Hz abstract predictor forecasts steering-conditioned subgoals that guide the 10 Hz detail predictor."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Compressed 16-dim DINOv2 Latent: Raw DINOv2 features degrade autoregressive flow matching; 16-dim compression optimizes long-horizon stability vs. semantics.",
+        "Temporal Scale Decoupling: Running the abstract branch at 2 Hz prevents motion stalling seen when abstract latents run at 10 Hz.",
+        "Diffusion-Forcing Representation Gain: Independently noising all sequence frames forces the predictor to learn denoising, interpolation, and forecasting.",
+        "Fast Causal Distillation: Teacher-forced causal consistency distillation plus a Heun sampler accelerates inference from 4.37 to 17.40 FPS."
+      ],
+      "training_stages": [
+        "Stage 1 (Tokenizers): Train separate abstract and detail hybrid tokenizers on 2.6M curated frames across 7 public driving datasets.",
+        "Stage 2 (Unconditional Predictors): Pretrain 1.07B predictors for 1 epoch over 5,890 hours (NATIX, PhysicalAI-AV, OpenDV, BDD100k) in <8k H100-hours; DF then TF on top branch.",
+        "Stage 3 (Action Conditioning): Fine-tune top-level predictor on 500h NVIDIA PhysicalAI-AV IMU planar trajectories via adaLN."
+      ],
+      "losses": [
+        "Abstract tokenizer loss: MSE alignment to frozen DINOv2-B embeddings plus weak reconstruction regularizer (lambda_rec = 0.1).",
+        "Predictor objectives: Multi-frame independent-noise diffusion forcing (DF) flow-matching velocity loss followed by clean-context teacher forcing (TF)."
+      ],
+      "figure": {
+        "path": "assets/decks/orbis-2/fig_2.jpg",
+        "caption": "Fig. 4 — Hierarchy design study: Exp-3 (2 Hz abstract + 10 Hz detail) avoids Exp-1/4 drift, Exp-2 blur, and Exp-5 motion loss."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuPlan & nuPlan-turns (FVD, 4x4s FVD-slope)", "Waymo (6s FVD)", "Cityscapes Linear Probe (mIoU)", "KITTI Depth Probe (RMSE)", "Counterfactual Steering (VGGT ADE)"],
+      "key_insights": [
+        "Halves long-horizon degradation on nuPlan-turns (46.45 FVD-slope vs. 99.67 Orbis and 189.34 Cosmos-v2.5) while leading Waymo FVD (98.01).",
+        "DF+TF cuts FVD-slope from 107.21 (TF-only) to 47.87 and lifts representation probes to 58.29 mIoU and 4.157m depth RMSE.",
+        "Leads all five original and counterfactual steering modes on nuPlan-turns (1.24m orig; 0.22m/1.70m speed; 0.59m/2.38m yaw) at 4.37 FPS (17.40 distilled)."
+      ],
+      "table": {
+        "caption": "Driving World Model SOTA Comparison (Table 2: 6s FVD, 4x4s FVD-slope, Linear Probes)",
+        "headers": ["Model", "nuPlan FVD ↓", "Waymo FVD ↓", "FVD-slope ↓", "Seg mIoU ↑", "Depth RMSE ↓"],
+        "rows": [
+          ["Vista", "289.95", "351.42", "434.67", "39.76", "4.884"],
+          ["Orbis (v1)", "132.25", "180.54", "99.67", "52.39", "4.321"],
+          ["Epona*", "251.81", "373.03", "93.89", "35.81", "5.720"],
+          ["Cosmos-v2.5*", "67.74", "116.12", "189.34", "43.20", "6.384"],
+          ["Orbis 2 (Ours)", "98.97", "98.01", "46.45", "58.29", "4.157"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/orbis-2/fig_4.jpg",
+        "caption": "Fig. 6 — Counterfactual steering on nuPlan-turns: faithfully executes original turn, 0.5x understeering, and 1.5x oversteering commands."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly resolves the perceptual-fidelity vs. semantic-stability trade-off via dual-timescale abstract-to-detail factorization.",
+        "Generic DF-pretraining + TF-finetuning recipe boosts both linear-probe representations and rollout stability with <8k H100-hours.",
+        "Practical efficiency: 1.07B parameters run at 4.37 FPS (17.40 FPS distilled) within 19 GB VRAM, 5x+ faster than prior world models."
+      ],
+      "limitations": [
+        "Trained only on single front-camera video at 512x288; multi-camera 360-degree view consistency is left for future work.",
+        "Separate abstract and detail latent spaces restrict bidirectional feature interaction between high- and low-level branches.",
+        "Mechanism behind diffusion-forcing representation gains (noise schedules vs. multi-task corruption) is not yet dissected individually."
+      ],
+      "engineering_verdict": "Strong open-source pretraining blueprint for steerable driving simulators: pair DINO-compressed slow latent dynamics with fast pixel decoders and DF+TF training.",
+      "discussion_question": "Should future E2E driving policies plan directly inside Orbis 2's 16-dim 2 Hz abstract latent space instead of decoding full 10 Hz video?"
+    }
+  }
+}

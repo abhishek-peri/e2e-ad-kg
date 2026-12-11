@@ -1,0 +1,107 @@
+{
+  "node_id": "paper/autovla-d",
+  "generated_from": "https://arxiv.org/html/2611.12382",
+  "slides": {
+    "title": {
+      "title": "AutoVLA-D: Learn a Trajectory-Geometric Condition from Reasoning for Autonomous Driving VLA",
+      "subtitle": "Bridging action-oriented driving instructions and continuous waypoints via a discrete 1D-Brohan differential TrajCond",
+      "guiding_question": "Why are discrete action tokens weaker as final VLA outputs yet uniquely effective as an intermediate trajectory-geometric condition before continuous waypoints?",
+      "authors": "Yuguang Yang, Zhewen Tan, Canyu Chen, Linlin Yang, Cheng Chi, Chunyang Liu, Kehua Sheng, Jinyu Yang, Baochang Zhang, Bo Zhang, Yan Wang, Xianbin Cao (Beihang Univ., AIR Tsinghua, DiDi, et al.)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-11-09",
+      "visual_tags": ["Mid-Training", "VLA Planning", "1D-Brohan TrajCond", "GRPO"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autoregressive MLLM-native VLAs unify vision, reasoning, and trajectory generation through a single next-token interface without separate external planners.",
+        "Closing the gap between action-oriented language reasoning (yield, merge, turn) and precise numeric ego trajectories is vital for collision-free control."
+      ],
+      "prior_limitations": [
+        "Direct continuous text-waypoint VLAs (Impromptu VLA, Curious-VLA) struggle to bind high-level action instructions directly to absolute future (x, y, yaw) coordinates.",
+        "Direct discrete action-token VLAs (AutoVLA, K-Means/K-Disks) introduce quantization reconstruction errors and exhibit large train-test codebook gaps, underperforming continuous outputs.",
+        "Newly added discrete action vocabularies start with zero VLA task alignment if mixed immediately with continuous waypoint regression in one stage."
+      ],
+      "key_difference": [
+        "Uses a discrete 1D-Brohan differential trajectory as an intermediate Trajectory-Geometric Condition (TrajCond) rather than the final output, keeping final planning continuous.",
+        "Introduces two-stage SFT (warmup TrajCond semantics first, then autoregressively generate discrete TrajCond before continuous normalized waypoints) plus optional GRPO RFT."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Autoregressively decodes a discrete 1D-Brohan differential action trajectory (TrajCond) to bridge action reasoning before regressing step-wise normalized continuous waypoints.",
+      "inputs": "Front-view camera image (NAVSIM, nuScenes) or 3-view left/front/right cameras (NeuroNCAP) plus linguistic driving instruction and ego state context.",
+      "outputs": "Autoregressive sequence of discrete 1D-Brohan TrajCond action tokens (optional CoT on NAVSIM) followed by normalized continuous text waypoints (x, y, heading).",
+      "modules": [
+        "Local-Frame Differential Transform — Rotates each step transition (t-1 -> t) into the prior step's local ego frame via R(-theta_{t-1}) to isolate local motion.",
+        "1D-Brohan Action Tokenizer (Q=768) — Discretizes x, y, and yaw differentials independently into 3 uniform quantile codebooks (256 bins each) selected via 4x4x4 corner-distance search.",
+        "Two-Stage Autoregressive MLLM (Qwen3-VL-4B / Qwen2.5-VL-3B) — Shares one MLLM decoder across Stage 1 (TrajCond semantic warmup) and Stage 2 (joint TrajCond -> continuous output).",
+        "Normalized Continuous Waypoint Head — Serializes final ego trajectory states via per-step z-score normalization (tau_tilde_t = (tau_t - mu_t) / sigma_t) as numeric text tokens."
+      ],
+      "core_equation": "a = f_VLA^(1)(o, l),   tau = f_VLA^(2)(o, l, a),   [dx_t, dy_t]^T = R(-theta_{t-1}) [x_t - x_{t-1}, y_t - y_{t-1}]^T",
+      "figure": {
+        "path": "assets/decks/autovla-d/fig_1.jpg",
+        "caption": "Fig. 1 — AutoVLA-D pipeline: Stage 1 aligns vision and reasoning with 1D-Brohan TrajCond tokens; Stage 2 autoregressively generates TrajCond before final continuous waypoints."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Low-Error 1D-Brohan Discretization — Per-DoF uniform quantile bins (Q=768) cut reconstruction error to 1.56–1.58 cm with zero train-test gap vs. 3D K-Means (6.07/7.01 cm).",
+        "Condition vs. Direct Output Asymmetry — Direct Brohan trails Continuous (86.8 vs. 88.5 PDMS), yet Brohan-as-TrajCond jumps to 90.8 PDMS while Continuous-as-TrajCond stalls at 89.0.",
+        "Semantic Absorption Verified — Replacing TrajCond with [PAUSE] tokens raises waypoint perplexity (+0.0094 nuScenes, +0.0011 NAVSIM); t-SNE shows clear motion-direction and speed clusters.",
+        "Complementarity with CoT in RFT — Dropping Stage-2 text reasoning still scores 90.5 PDMS in SFT, but GRPO RFT drops to 89.1 without CoT vs. 92.0 with CoT."
+      ],
+      "training_stages": [
+        "Stage 1 (TrajCond Warmup, 3 ep.) — Trains MLLM (AdamW, lr=4e-5, batch 32) on (o, l) -> [CoT r] -> Brohan tokens a to ground action semantics.",
+        "Stage 2 (Double Trajectory SFT, 3 ep.) — Initialized from Stage 1, jointly supervises ordered sequence a -> [r] -> continuous waypoints w via teacher forcing.",
+        "Stage 3 (Optional GRPO RFT on NAVSIM) — Runs 160 GRPO steps (actor batch 512, EasyR1) over a -> r -> w; nuScenes and NeuroNCAP use SFT-only without CoT."
+      ],
+      "losses": [
+        "Stage 1 loss: autoregressive cross-entropy over TrajCond action tokens (and optional Qwen3-VL-235B CoT reasoning tokens on NAVSIM).",
+        "Stage 2 loss: sum of autoregressive cross-entropy over TrajCond tokens a and continuous text-waypoint tokens w, followed by GRPO reward optimization on NAVSIM."
+      ],
+      "figure": {
+        "path": "assets/decks/autovla-d/fig_3.jpg",
+        "caption": "Fig. 4 — t-SNE of discrete TrajCond hidden states on NAVSIM navtest showing clear semantic clustering by motion direction (left) and speed behavior (right)."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM navtest (PDMS & Bug-Fixed EPDMS, 1-Camera)", "NeuroNCAP Closed-Loop (3-Camera)", "nuScenes Open-Loop (1-Camera, ST-P3 & UniAD)"],
+      "key_insights": [
+        "Reaches 92.0 PDMS and 86.8 EPDMS on single-camera NAVSIM navtest (Qwen3-VL-4B), surpassing FLARE (91.4 / 86.3), Curious-VLA (90.3 / 85.3), and DriveVLA-W0 (90.2 / 86.1).",
+        "Delivers massive closed-loop safety gains on NeuroNCAP: Qwen2.5-VL-3B climbs from 2.76 to 3.63 Score (collision 0.49 -> 0.36); Qwen3-VL-4B doubles from 1.66 to 3.23 (collision 0.68 -> 0.39).",
+        "Cuts NAVSIM failed NC x DAC rates by 33.6% (straight), 27.6% (left), and 42.2% (right) while lowering nuScenes UniAD collision rate from 0.34% to 0.29%."
+      ],
+      "table": {
+        "caption": "NAVSIM navtest (1-Cam, Qwen3-VL-4B, Tables 1, 2 & 5) & NeuroNCAP Closed-Loop (Table 4)",
+        "headers": ["Method / Variant", "NAVSIM PDMS ↑", "NAVSIM EPDMS ↑", "NeuroNCAP Score ↑", "NeuroNCAP Col ↓"],
+        "rows": [
+          ["DiffusionDrive (3C+L)", "88.1", "84.5", "—", "—"],
+          ["DriveVLA-W0 (Emu3-8B)", "90.2", "86.1", "—", "—"],
+          ["Curious-VLA (Qwen3-VL-4B)", "89.7", "84.9", "—", "—"],
+          ["FLARE (Qwen3-VL-4B)", "91.4", "86.3", "—", "—"],
+          ["AutoVLA-D (Direct Brohan, SFT)", "86.8", "82.4", "—", "—"],
+          ["AutoVLA-D (Direct Cont., SFT)", "88.5", "83.9", "1.66 (Qwen3-4B)", "0.68"],
+          ["AutoVLA-D (2-Stage TrajCond, SFT)", "90.8", "85.6", "3.23 (3.63 Q2.5)", "0.39 (0.36 Q2.5)"],
+          ["AutoVLA-D (+ GRPO RFT, Ours)", "92.0", "86.8", "—", "—"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/autovla-d/fig_2.jpg",
+        "caption": "Fig. 2 — NAVSIM navtest collision analysis: Brohan TrajCond sharply reduces failed NC x DAC rates across straight, left-turn, and right-turn intents vs. direct continuous regression."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Resolves the long-standing continuous-vs-discrete VLA debate: discrete 1D-Brohan action tokens shine as a semantic-geometric bridge while continuous waypoints preserve accuracy.",
+        "Consistent, generalizable gains across three distinct benchmarks (NAVSIM, nuScenes, NeuroNCAP) and two VLM backbones (Qwen2.5-VL-3B, Qwen3-VL-4B), especially on safety/collisions.",
+        "Thorough scientific validation via pause-token perplexity, progressive staging, tokenizer reconstruction curves, and t-SNE semantic probing."
+      ],
+      "limitations": [
+        "Decoding both discrete TrajCond tokens (3 tokens per step) and continuous waypoints increases autoregressive sequence length and inference/training latency.",
+        "Low-frequency bins in the 768-token 1D-Brohan action vocabulary can suffer sparse supervision during SFT.",
+        "Requires an extra Stage-1 warmup pass before Stage-2 joint training, and NAVSIM RFT still depends on CoT text annotations from a 235B teacher."
+      ],
+      "engineering_verdict": "Clean, drop-in token-interface upgrade for autoregressive driving VLAs—prefixing continuous waypoint decoding with 1D-Brohan differential tokens substantially cuts closed-loop collisions.",
+      "discussion_question": "Since 1D-Brohan TrajCond already absorbs substantial reasoning semantics in Stage 2 SFT, can a compact TrajCond replace verbose CoT text at test time while preserving RL gains?"
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/dual-systems-vlm-vision-e2e",
+  "generated_from": "https://arxiv.org/html/2602.10719",
+  "slides": {
+    "title": {
+      "title": "From Representational Complementarity to Dual Systems: Synergizing VLM and Vision-Only Backbones for End-to-End Driving",
+      "subtitle": "Mechanistic CKA/SAE study of VLM vs. vision-only driving policies, translated into HybridDriveVLA and fast-slow DualDriveVLA",
+      "guiding_question": "Do VLM and vision-only backbones collapse to identical representations after E2E policy learning, or retain complementary strengths exploitable by dual systems?",
+      "authors": "Sining Ang, Yuguang Yang, Chenxu Dang, Canyu Chen, Cheng Chi, Haiyan Liu, Xuanyao Mao, Jason Bao, Xuliang, Bingchuan Sun, Yan Wang (Tsinghua AIR, BAAI, Lenovo)",
+      "venue": "NeurIPS 2026",
+      "date": "2026-02-11",
+      "visual_tags": ["Mid/Post-Training", "Dual-System VLA", "CKA & SAE Analysis", "NAVSIM"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLA planners promise stronger long-tail semantics than vision-only E2E stacks, yet incur heavy inference latency and memory overhead.",
+        "Understanding whether policy learning erases or preserves encoder differences is essential for principled dual-system architecture design."
+      ],
+      "prior_limitations": [
+        "Prior VLA analyses focus on QA interpretability or benchmarks, leaving internal post-policy representation geometry unexamined under controlled planners.",
+        "Static representation-only gating using backbone or SAE features barely improves over the VLM baseline (90.80 to 90.96 PDMS).",
+        "Within-model diffusion sampling yields low trajectory diversity, failing to capture cross-model behavioral strengths."
+      ],
+      "key_difference": [
+        "Compares VLM (InternVL3, Qwen3VL) and vision-only (ViT, ResNet, EVA-CLIP) encoders under a fixed DiT diffusion planner.",
+        "Converts long-tail behavioral complementarity into trajectory-level selection (HybridDriveVLA) and score-gated fast-slow inference (DualDriveVLA)."
+      ],
+      "figure": {
+        "path": "assets/decks/dual-systems-vlm-vision-e2e/fig_1.jpg",
+        "caption": "Fig. 1 — Linear CKA before and after policy learning: VLM-vision alignment rises from 0.213 at the backbone to 0.537 at the DiT decision layer without full collapse."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Probe paired VLM and vision-only diffusion policies via CKA/CCA and Shared-Unique SAE, then combine their trajectory candidates with a DINOv2-Small scorer and fast-slow gate.",
+      "inputs": "Single front-view camera image, navigation command, and ego state fed into parallel VLM (frozen adapted) and vision-only (jointly trained) branches.",
+      "outputs": "Selected 4s ego trajectory (x, y, heading) from cross-model endpoints and linear interpolations ranked by predicted PDMS sub-scores.",
+      "modules": [
+        "Unified Two-Branch Stack: Frozen driving-adapted VLM (InternVL3-2B/8B, Qwen3VL-8B) vs. vision-only encoder (ViT/ResNet/EVA-CLIP) sharing identical DiT planner width.",
+        "Shared-Unique SAE Diagnostic: Factorizes standardized paired features into shared (d_s=64) and branch-specific residual latents (d_u=16) via additive linear decoders.",
+        "HybridDriveVLA Candidate Builder: Forms an 11-trajectory set from tau_vit, tau_vlm, and 9 linear interpolations alpha in {0.1, ..., 0.9}.",
+        "Learned Trajectory Scorer: DINOv2-Small scene encoder + waypoint query heads predicting PDMS safety, progress, and comfort sub-scores.",
+        "DualDriveVLA Fast-Slow Router: Executes fast ViT branch first and invokes the VLM hybrid path only when predicted fast-path score falls below threshold gamma."
+      ],
+      "core_equation": "tau* = argmax_{tau in C} s_hat(tau),  C = {tau_vit, tau_vlm} U {alpha*tau_vit + (1-alpha)*tau_vlm};  invoke VLM iff s_hat(tau_vit) < gamma",
+      "figure": {
+        "path": "assets/decks/dual-systems-vlm-vision-e2e/fig_2.jpg",
+        "caption": "Fig. 4 — Analysis-to-mechanism pipeline comparing VLM and vision-only branches under a shared diffusion planner across RQ1 (representation), RQ2 (behavior), and RQ3 (systems)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Policy learning expands the shared decision subspace (CCA rho>0.8 directions grow 5/28 to 28/78), while preserving non-transferable branch residuals.",
+        "Latent interventions show VLM-unique latents excel in complex scenes (86/187 vs. 37/187 for ViT-unique), whereas ViT wins simple lane keeping (55/92).",
+        "Branches exhibit distinct control profiles: VLM advances further (higher mean speed and path length) while applying stronger corrective deceleration when needed."
+      ],
+      "training_stages": [
+        "Policy Imitation & RL: Train separate VLM-hidden (frozen adapted VLM) and vision-only (joint encoder) diffusion policies, then freeze encoders for RL refinement.",
+        "Representation Factorization: Fit Shared-Unique SAE on aligned backbone (d=384) and decision (d=512) feature pairs; replicated on AsyncDrive/nuPlan and NAVSIM-only DA controls.",
+        "Trajectory Scorer Training: Train lightweight DINOv2-Small scorer offline against oracle NAVSIM sub-score components without retraining either driving policy."
+      ],
+      "losses": [
+        "Shared-Unique SAE: Full, shared-only self, and cross-branch reconstruction losses + VICReg alignment/variance/decorrelation + shared-unique orthogonality + L1 residual sparsity.",
+        "Trajectory Scorer: Component-wise supervised regression/classification losses against oracle PDMS sub-metrics composed into meta-score s_hat(tau)."
+      ],
+      "figure": {
+        "path": "assets/decks/dual-systems-vlm-vision-e2e/fig_3.jpg",
+        "caption": "Fig. 2 — Procrustes-aligned feature geometry: VLM and vision-only encoders overlap in a dense shared core while maintaining distinct branch-specific residual regions."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v1 navtest (PDMS)", "NAVSIM-v2 navtest (EPDMS)", "AsyncDrive / nuPlan (Cross-Stack SAE Check)"],
+      "key_insights": [
+        "VLM+ViT oracle best-of-two hits 93.58 PDMS (+2.78 over VLM), far exceeding homogeneous ensembles like ViT+ResNet (89.75) or InternVL+Qwen (91.90).",
+        "HybridDriveVLA lifts NAVSIM-v1 PDMS from 90.80 to 92.10 without policy retraining and reaches 85.5 EPDMS on NAVSIM-v2 (matching DiffusionDriveV2).",
+        "DualDriveVLA invokes the VLM in only ~15% of scenarios, reaching 91.00 PDMS at ~150 ms vs. ~280 ms VLM latency (~1.9x speedup on A30)."
+      ],
+      "table": {
+        "caption": "NAVSIM-v1 Complementarity, Latent Intervention & System Results (Tables 3, 7, 8 & Sec. 6)",
+        "headers": ["Method / Variant", "VLM Usage", "Latency (A30)", "NAVSIM-v1 PDMS ↑", "Complex Wins / Notes"],
+        "rows": [
+          ["Shared-Only SAE Latents", "—", "—", "83.0", "33 / 187 complex scenes"],
+          ["Shared + ViT-Unique / VLM-Unique", "—", "—", "86.1 / 86.9", "37 / 187 vs. 86 / 187 complex"],
+          ["ViT Vision-Only Branch", "0%", "Fast path", "88.88", "Wins 55/92 simple lane-keep"],
+          ["VLM Baseline (ReCogDrive-style)", "100%", "~280 ms", "90.80", "Wins 139/187 (74.3%) complex"],
+          ["DualDriveVLA (Ours, Fast-Slow)", "~15%", "~150 ms (~1.9x)", "91.00", "Score-gated VLM fallback"],
+          ["HybridDriveVLA (Ours, Full)", "100%", "Both + Scorer", "92.10", "85.5 EPDMS on NAVSIM-v2"],
+          ["Oracle Best-of-2 (VLM + ViT)", "100%", "Oracle", "93.58", "Upper bound (+2.78 over VLM)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/dual-systems-vlm-vision-e2e/fig_4.jpg",
+        "caption": "Fig. 3 — DualDriveVLA accuracy-compute frontier: sweeping threshold gamma smoothly trades fast-path ratio against PDMS and inference latency."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Provides rigorous mechanistic evidence (CKA/CCA, Shared-Unique SAE, latent interventions) explaining why hybrid vision+VLM stacks beat single-backbone planners.",
+        "Achieves +1.30 PDMS (HybridDriveVLA) or 1.9x speedup (DualDriveVLA) with zero changes to underlying policy training.",
+        "Establishes a sharp negative result: representation-only gates fail (90.96 PDMS), proving selection must happen in trajectory space."
+      ],
+      "limitations": [
+        "Analysis targets VLM-hidden + diffusion planners; LLM-centric stacks like ORION or SimLingo require redefining the feature comparison unit.",
+        "DualDriveVLA's 15% VLM invocation still suffers 50 severe failures (>20% gap to oracle) when the fast-path scorer misjudges risk.",
+        "Linear endpoint interpolation is a local heuristic rather than a full joint multimodal generator."
+      ],
+      "engineering_verdict": "High-value architectural blueprint for production dual-system stacks: pair a fast vision planner with trajectory-level confidence gating to trigger VLM reasoning only on long-tail complexity.",
+      "discussion_question": "Since trajectory-level scoring bridges only half the gap between VLM (90.80) and Oracle Best-of-2 (93.58), is the bottleneck scorer calibration or missing closed-loop world rollouts?"
+    }
+  }
+}

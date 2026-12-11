@@ -1,0 +1,111 @@
+{
+  "node_id": "paper/ad-mlp-ego-status",
+  "generated_from": "https://arxiv.org/html/2312.03031",
+  "slides": {
+    "title": {
+      "title": "Is Ego Status All You Need for Open-Loop End-to-End Autonomous Driving?",
+      "subtitle": "Auditing ego-status shortcuts, dataset imbalance, and blind spots in nuScenes open-loop planning benchmarks",
+      "guiding_question": "Are SOTA nuScenes end-to-end planners genuinely reasoning from cameras, or merely extrapolating ego-vehicle kinematics on straight-dominated logs?",
+      "authors": "Zhiqi Li, Zhiding Yu, Shiyi Lan, Jiahan Li, Jan Kautz, Tong Lu, Jose M. Alvarez (Nanjing University, NVIDIA)",
+      "venue": "CVPR 2024",
+      "date": "2023-12-05",
+      "visual_tags": ["Cross-Cutting Audit", "Shortcut Learning", "Evaluation Critique", "nuScenes"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop log replay on nuScenes became the default benchmark for full-stack E2E planners (UniAD, VAD, ST-P3) to evaluate perception-to-planning.",
+        "If benchmarks reward kinematic extrapolation over visual understanding, architectural progress on leaderboards can mask catastrophic closed-loop safety failures."
+      ],
+      "prior_limitations": [
+        "73.9% of nuScenes clips are straightforward driving (only ~13% turns), allowing constant-velocity or ego-status shortcuts to dominate average L2.",
+        "Original AD-MLP leaked human-driven past GT trajectories; existing metrics (L2, coarse 0.5m zero-yaw collision) ignore road boundaries and post-processing hacks.",
+        "Methods inconsistently inject ego status into BEV encoders (e.g., BEVFormer query initialization) or planners, making cross-paper leaderboard comparisons invalid."
+      ],
+      "key_difference": [
+        "Builds clean leak-free blind baseline (Ego-MLP) and annotation-free visual baseline (BEV-Planner) to systematically isolate ego status vs. perception.",
+        "Introduces unified 0.1m yaw-aware evaluation plus Curb Collision Rate (CCR) and image/velocity corruption stress tests."
+      ],
+      "figure": {
+        "path": "assets/decks/ad-mlp-ego-status/fig_4.jpg",
+        "caption": "Fig. 2 — nuScenes ego trajectory heatmap and scenario distribution: 73.9% of scenes involve straightforward driving where kinematic extrapolation suffices."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Audits E2E planners via a leak-free blind Ego-MLP, a label-free BEV-Planner baseline, controlled input perturbations, and a road-adherence Curb Collision Rate metric.",
+      "inputs": "Multi-view cameras (256x704, ResNet-50) for BEV-Planner; or velocity, acceleration, yaw angle, and high-level command only (no past GT trajectory) for Ego-MLP.",
+      "outputs": "3-second ego future waypoints evaluated under unified 0.1m L2 distance, yaw-aware obstacle collision rate, and Curb Collision Rate (CCR).",
+      "modules": [
+        "Ego-MLP (Leak-Free Blind Baseline) — Strips past GT trajectories from AD-MLP and maps only current ego velocity, acceleration, yaw, and command to waypoints.",
+        "BEV-Planner (Minimal Visual Baseline) — Concatenates 4 unaligned historical ResNet-50 BEV frames (128x128, ~50m), runs ego-query cross-attention, and decodes waypoints via MLP.",
+        "Controlled Ego-Status Injection — Tests four BEV-Planner variants (no temporal, temporal, ego in BEV, ego in BEV+Planner) matching UniAD and VAD ablations.",
+        "Unified 0.1m Evaluation & CCR — Standardizes collision checks with ego yaw at 0.1m grid resolution and rasterizes road boundaries to flag off-road excursions."
+      ],
+      "core_equation": "tau = MLP(attn(q=Q, k=B, v=B))",
+      "figure": {
+        "path": "assets/decks/ad-mlp-ego-status/fig_1.jpg",
+        "caption": "Fig. 1 — Comparison of AD-MLP vs. leak-free Ego-MLP, standard modular E2E pipelines with ego-status injection points, and the annotation-free BEV-Planner baseline."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Image vs. Velocity Perturbation Audit — Corrupting or blanking all VAD cameras destroys perception yet barely alters planning, whereas scaling ego velocity breaks trajectories catastrophically.",
+        "BEV Feature Attention Inspection — Adding ego status (BEV-Planner++) shifts BEV activations behind the car rather than ahead, proving perception stops learning useful cues.",
+        "Command-Stratified Diagnostics — Separates straight-driving (L2-ST, Col-ST) from turning (L2-LR, Col-LR) to expose how straight-scene dominance hides map perception benefits.",
+        "Post-Processing Safety Audit — Shows UniAD's occupancy optimization cuts agent collisions by pushing trajectories into curbs (CCR spikes 4.5x)."
+      ],
+      "training_stages": [
+        "BEV-Planner Training — Trained on nuScenes for 12 epochs on 8x V100 GPUs (batch size 32, lr 1e-4) without any 3D box, tracking, or HD map labels.",
+        "Map-Augmented Ablation — Initializes BEV-Planner+Map from pretrained MapFormer weights to isolate whether multi-task map heads help turning vs. straight driving.",
+        "Unified Re-Evaluation — Regenerates trajectories from official open-source checkpoints (ST-P3, UniAD, VAD) and evaluates all methods under one 0.1m metric codebase."
+      ],
+      "losses": [
+        "BEV-Planner uses a single L1 trajectory regression loss with zero intermediate perception supervision (bounding boxes, tracking IDs, or HD maps)."
+      ],
+      "figure": {
+        "path": "assets/decks/ad-mlp-ego-status/fig_2.jpg",
+        "caption": "Appendix Fig. 1 — Prior nuScenes evaluators fixed ego yaw at 0 degrees, creating false-negative and false-positive collision errors corrected by unified 0.1m evaluation."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Open-Loop Planning (Unified 0.1m Protocol)", "VAD-Base Image & Ego-Velocity Perturbation Stress Test", "UniAD Post-Processing CCR Audit"],
+      "key_insights": [
+        "Blind Ego-MLP (0.35m Avg L2, 0.37% Col) matches or beats full vision-based VAD-Base (0.37m, 0.33%) and UniAD with ego status (0.46m, 0.37%).",
+        "Blanking all cameras in VAD-Base collapses perception yet shifts Avg L2 only from 0.37m to 0.46m; setting v=0 or v=100 m/s spikes L2 to 6.16m and 208m.",
+        "UniAD's collision post-processing lowers Avg Col (0.62% -> 0.51%) at the cost of spiking Curb Collision Rate from 1.72% to 7.83%."
+      ],
+      "table": {
+        "caption": "nuScenes Open-Loop Planning Under Unified 0.1m Protocol (Table 1)",
+        "headers": ["Method", "Ego (BEV)", "Ego (Plan)", "Avg L2 (m) ↓", "3s L2 (m) ↓", "Avg Col (%) ↓"],
+        "rows": [
+          ["UniAD (no ego)", "No", "No", "1.03", "1.48", "0.77"],
+          ["UniAD (official)", "Yes", "No", "0.66", "0.99", "0.62"],
+          ["UniAD (ego in planner)", "Yes", "Yes", "0.46", "0.75", "0.37"],
+          ["VAD-Base (no ego)", "No", "No", "1.25", "1.83", "1.09"],
+          ["VAD-Base (official)", "Yes", "Yes", "0.37", "0.60", "0.33"],
+          ["GoStraight (const. speed)", "-", "Yes", "0.83", "1.33", "1.08"],
+          ["Ego-MLP (blind)", "-", "Yes", "0.35", "0.59", "0.37"],
+          ["BEV-Planner (no labels)", "No", "No", "0.55", "0.83", "0.59"],
+          ["BEV-Planner++ (no labels)", "Yes", "Yes", "0.35", "0.57", "0.34"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/ad-mlp-ego-status/fig_3.jpg",
+        "caption": "Appendix Fig. 6 — Continuous turning scenarios expose where all evaluated open-loop planners still predict suboptimal trajectories despite low average L2."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Decisively exposed the ego-status shortcut and metric flaws in nuScenes open-loop evaluation, reshaping the entire E2E driving benchmarking agenda.",
+        "Demonstrated practical diagnostic protocols—blank-image tests, ego-velocity perturbations, and command stratification—that every E2E team should run in CI.",
+        "Showed why adding map perception can paradoxically hurt average open-loop L2 (0.55m -> 0.96m) while reducing turning collisions to 0.00%."
+      ],
+      "limitations": [
+        "CCR itself has failure modes: predicting near-zero velocity yields artificially low CCR because a stationary ego rarely crosses road boundaries.",
+        "BEV-Planner is explicitly a diagnostic baseline lacking constraints and interpretability, not a deployable real-world planner.",
+        "Open-loop evaluation remains fundamentally non-reactive even with CCR, motivating pseudo-closed-loop (NAVSIM) and closed-loop (Bench2Drive) benchmarks."
+      ],
+      "engineering_verdict": "Mandatory diagnostic blueprint for any E2E driving pipeline: never trust open-loop L2 alone, always gate releases with blank-camera/ego-dropout ablations and closed-loop metrics.",
+      "discussion_question": "Since ego velocity is physically necessary for real-world control, what architectural or training regularizers (e.g., ego-status dropout, closed-loop RL) best prevent perception collapse?"
+    }
+  }
+}
