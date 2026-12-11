@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from kg_lib import is_safe_http_url, kg_root, scan_text_security, strip_unsafe_unicode
+from kg_lib import extract_conference_venue, is_safe_http_url, kg_root, scan_text_security, strip_unsafe_unicode
 
 USER_AGENT = "e2e-ad-kg-harvester/1.0 (+local-research-kg)"
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MiB cap per feed/API response
@@ -149,7 +149,7 @@ def harvest_arxiv(
     known_arxiv: set[str],
     known_urls: set[str],
 ) -> list[dict[str, Any]]:
-    ns = {"atom": "http://www.w3.org/2005/Atom"}
+    ns = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
     results: list[dict[str, Any]] = []
     seen_batch: set[str] = set()
 
@@ -193,6 +193,8 @@ def harvest_arxiv(
                 entry.findtext("atom:title", "", ns),
                 entry.findtext("atom:summary", "", ns),
             )
+            comment = (entry.findtext("arxiv:comment", "", ns) or "").strip()
+            venue_label, venue_tag = extract_conference_venue(comment)
             stage_hint = _infer_stage_hint(title, summary, qcfg.get("default_stage_hint", "full-stack"))
             seen_batch.add(aid)
             results.append({
@@ -201,7 +203,9 @@ def harvest_arxiv(
                 "title": title,
                 "url": abs_url,
                 "arxiv_id": aid,
-                "source": f"arXiv ({qcfg['name']})",
+                "venue": venue_label,
+                "venue_tag": venue_tag,
+                "source": venue_label or f"arXiv ({qcfg['name']})",
                 "stage_hint": stage_hint,
                 "snippet": summary,
                 "flagged": flagged,

@@ -9,7 +9,7 @@ url: "https://arxiv.org/abs/2312.03031"
 stage: [cross-cutting]
 paradigm: [imitation-learning]
 read_status: deep-read
-tags: [evaluation-critique, ego-status, shortcut-learning, benchmark-audit]
+tags: [cvpr-2024, evaluation-critique, ego-status, shortcut-learning, benchmark-audit]
 summary: "Demonstrated that a blind 3-layer MLP using only ego velocity/acceleration/command matches SOTA vision E2E planners on nuScenes open-loop L2, exposing a critical evaluation flaw."
 edges:
   contradicts: [paper/uniad, paper/vad]

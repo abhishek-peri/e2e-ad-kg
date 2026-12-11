@@ -10,7 +10,7 @@ code_url: "https://github.com/hustvl/DiffusionDrive"
 stage: [mid-training, post-training]
 paradigm: [diffusion-policy, modular-e2e]
 read_status: deep-read
-tags: [truncated-diffusion, real-time, multimodal-planning, navsim]
+tags: [cvpr-2025, truncated-diffusion, real-time, multimodal-planning, navsim]
 summary: "Replaces 20-step pure-noise diffusion with 2-step anchor-conditioned truncated diffusion, achieving 88.1 PDMS on NAVSIM at 45 FPS."
 edges:
   builds_on: [paper/vad, paper/hydra-mdp]

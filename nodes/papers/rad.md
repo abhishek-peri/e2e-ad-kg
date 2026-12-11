@@ -6,6 +6,7 @@ date: "2025-02-18"
 venue: "arXiv 2025"
 arxiv_id: "2502.13144"
 url: "https://arxiv.org/abs/2502.13144"
+code_url: "https://github.com/hustvl/RAD"
 stage: [post-training]
 paradigm: [rl-e2e, world-model]
 read_status: skimmed

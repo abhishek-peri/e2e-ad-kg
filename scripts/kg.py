@@ -1862,10 +1862,16 @@ let simAlpha = 1.0;
 function matchesSearch(n, q) {
   if (!q) return true;
   const hay = [
-    n.id, n.title, n.summary || "",
+    n.id, n.title, n.venue || "", n.summary || "",
     ...(n.stage || []), ...(n.paradigm || []), ...(n.eng_area || []), ...(n.tags || [])
   ].join(" ").toLowerCase();
   return hay.includes(q);
+}
+
+function conferenceVenue(n) {
+  const v = String(n.venue || "").trim();
+  if (!v || /^arxiv\b/i.test(v)) return "";
+  return v;
 }
 
 function recomputeVisibility() {
@@ -2077,7 +2083,8 @@ function renderFilteredList() {
   const cards = listNodes.length
     ? listNodes.map(n => {
         const url = sourceUrl(n);
-        const subBits = [TYPE_LABELS[n.type], n.date, ...(n.stage || [])].filter(Boolean).join(" · ");
+        const venueOrType = conferenceVenue(n) || TYPE_LABELS[n.type];
+        const subBits = [venueOrType, n.date, ...(n.stage || [])].filter(Boolean).join(" · ");
         return `
           <div class="rel-card" data-jump="${esc(n.id)}">
             <div class="rel-card-main">
@@ -2112,7 +2119,11 @@ function showDetails(n, panToNode = false) {
 
   const outE = edges.filter(e => e.source === n.id);
   const inE = edges.filter(e => e.target === n.id);
-  const tags = [...(n.stage || []), ...(n.paradigm || []), ...(n.eng_area || [])].map(t => `<span class="tag">${esc(t)}</span>`).join("");
+  const conf = conferenceVenue(n);
+  const confPill = conf
+    ? `<span class="tag" style="background:var(--accent-soft);color:var(--accent-text);font-weight:600">${esc(conf)}</span>`
+    : (n.arxiv_id ? `<span class="tag">arXiv:${esc(n.arxiv_id)}</span>` : "");
+  const tags = confPill + [...(n.stage || []), ...(n.paradigm || []), ...(n.eng_area || [])].map(t => `<span class="tag">${esc(t)}</span>`).join("");
   const src = sourceUrl(n);
   const titleHtml = src
     ? `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>`
@@ -2166,7 +2177,9 @@ function showDetails(n, panToNode = false) {
       </div>`;
   }
 
-  const metaBits = [n.date, n.venue, n.arxiv_id ? "arXiv:" + n.arxiv_id : ""].filter(Boolean).join(" · ");
+  // Prefer accepted conference venue over arXiv preprint tag
+  const venueLabel = conf || n.venue || (n.arxiv_id ? "arXiv:" + n.arxiv_id : "");
+  const metaBits = [venueLabel, n.date].filter(Boolean).join(" · ");
   const renderedMd = renderMarkdown(n.body);
   const notesHtml = renderedMd
     ? `<details class="notes" open><summary>Notes & Key Takeaways</summary><div class="md-body">${renderedMd}</div></details>`
@@ -2212,8 +2225,9 @@ function updateTooltip(n, clientX, clientY) {
     return;
   }
   const src = sourceUrl(n);
+  const headVenue = conferenceVenue(n) || (TYPE_LONG[n.type] || n.type);
   tooltip.innerHTML = `
-    <div class="tt-head"><span class="dot" style="background:${nodeColor(n.type)}"></span>${esc(TYPE_LONG[n.type] || n.type)}${n.date ? " · " + esc(n.date) : ""}</div>
+    <div class="tt-head"><span class="dot" style="background:${nodeColor(n.type)}"></span>${esc(headVenue)}${n.date ? " · " + esc(n.date) : ""}</div>
     <div class="tt-title">${esc(n.title)}</div>
     ${n.summary ? `<div class="tt-sum">${esc(n.summary)}</div>` : ""}
     <div class="tt-hint">Click to inspect${src ? " · Double-click to open source ↗" : ""}</div>

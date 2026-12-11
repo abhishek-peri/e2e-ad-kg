@@ -3,12 +3,13 @@ id: paper/axe-alpasim-challenge
 type: paper
 title: "AXE: AlpaSim E2E Closed Loop Challenge Technical Report"
 date: "2026-11-23"
+venue: "NeurIPS 2026 Workshop (AlpaSim E2E Challenge Innovation Award)"
 arxiv_id: "2611.30511"
 url: "https://arxiv.org/abs/2611.30511"
 stage: [post-training, full-stack]
 paradigm: [rl-e2e, imitation-learning]
 read_status: skimmed
-tags: [closed-loop-rl, data-curation, simulator-training, auto-labelling]
+tags: [neurips-2026, closed-loop-rl, data-curation, simulator-training, auto-labelling]
 summary: "Presents a comprehensive end-to-end pipeline combining automated HD map labelling, imitation learning, and simulator-based reinforcement learning."
 edges:
   addresses_failure_mode: [failure_mode/open-loop-closed-loop-gap]

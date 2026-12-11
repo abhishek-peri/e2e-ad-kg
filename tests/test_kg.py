@@ -172,5 +172,44 @@ class TestSecurityProtections(unittest.TestCase):
             auto_ingest.render_validated_node(injected_item, cand, ontology, existing_ids)
 
 
+    def test_conference_venue_tag_replaces_arxiv(self) -> None:
+        self.assertEqual(
+            kg_lib.extract_conference_venue("Accepted at NeurIPS 2026 (Main Track)"),
+            ("NeurIPS 2026", "neurips-2026"),
+        )
+        self.assertEqual(
+            kg_lib.extract_conference_venue("Accepted to the Conference on Robot Learning (CoRL) 2026"),
+            ("CoRL 2026", "corl-2026"),
+        )
+        self.assertEqual(
+            kg_lib.extract_conference_venue("Under review at NeurIPS 2026"),
+            ("", ""),
+        )
+        ontology = kg_lib.load_ontology(ROOT)
+        existing_ids = {"technique/closed-loop-rl-post-training"}
+        cand = {
+            "kind": "paper",
+            "date": "2026-11-28",
+            "title": "Conf Paper",
+            "url": "https://arxiv.org/abs/2611.88888",
+            "arxiv_id": "2611.88888",
+            "venue": "CoRL 2026",
+            "venue_tag": "corl-2026",
+            "snippet": "Closed-loop RL.",
+        }
+        item = {
+            "slug": "conf-paper-demo",
+            "stage": ["post-training"],
+            "tags": ["arxiv", "preprint", "rl"],
+            "summary": "Summary.",
+            "edges": {"uses_technique": ["technique/closed-loop-rl-post-training"]},
+            "core_idea": "Core.",
+        }
+        _nid, _path, md = auto_ingest.render_validated_node(item, cand, ontology, existing_ids)
+        self.assertIn('venue: "CoRL 2026"', md)
+        self.assertIn("tags: [corl-2026, rl]", md)
+        self.assertNotIn("arxiv,", md)
+
+
 if __name__ == "__main__":
     unittest.main()

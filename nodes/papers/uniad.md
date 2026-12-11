@@ -10,7 +10,7 @@ code_url: "https://github.com/OpenDriveLab/UniAD"
 stage: [full-stack, mid-training]
 paradigm: [modular-e2e]
 read_status: reference
-tags: [planning-oriented, query-interface, bevformer, seminal]
+tags: [cvpr-2023, planning-oriented, query-interface, bevformer, seminal]
 summary: "Unified full-stack E2E architecture linking tracking, mapping, motion forecasting, occupancy, and planning via differentiable query interfaces."
 edges:
   uses_technique: [technique/4d-occupancy-bev-pretraining]

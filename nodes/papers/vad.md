@@ -10,7 +10,7 @@ code_url: "https://github.com/hustvl/VAD"
 stage: [mid-training]
 paradigm: [modular-e2e]
 read_status: reference
-tags: [vectorized, real-time, planning-constraints]
+tags: [iccv-2023, vectorized, real-time, planning-constraints]
 summary: "Replaces dense rasterized occupancy with vectorized agent/map queries and instance-level planning constraints, running ~2.5x faster than UniAD."
 edges:
   builds_on: [paper/uniad]

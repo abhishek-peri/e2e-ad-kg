@@ -10,7 +10,7 @@ code_url: "https://github.com/NVlabs/Hydra-MDP"
 stage: [mid-training, post-training]
 paradigm: [modular-e2e, imitation-learning]
 read_status: deep-read
-tags: [distillation, trajectory-vocabulary, navsim, rule-teacher]
+tags: [cvpr-2024, distillation, trajectory-vocabulary, navsim, rule-teacher]
 summary: "Scores a clustered trajectory vocabulary using multi-teacher distillation combining human imitation with offline rule-based closed-loop simulator metrics."
 edges:
   builds_on: [paper/uniad]

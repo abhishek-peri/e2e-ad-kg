@@ -34,6 +34,7 @@ from typing import Any
 
 import kg
 from kg_lib import (
+    extract_conference_venue,
     is_safe_http_url,
     kg_root,
     load_ontology,
@@ -362,8 +363,19 @@ def render_validated_node(
 
     raw_tags = item.get("tags") or []
     tags: list[str] = []
+    # Prefer accepted conference venue tag over generic arXiv/preprint tags
+    venue_label = _sanitize_prose(candidate.get("venue") or "")
+    venue_tag = str(candidate.get("venue_tag") or "").strip().lower()
+    if not venue_label:
+        venue_label, venue_tag = extract_conference_venue(
+            f"{candidate.get('source', '')} {candidate.get('snippet', '')}"
+        )
+    if venue_tag and TAG_RE.match(venue_tag):
+        tags.append(venue_tag)
     for t in raw_tags:
         tn = re.sub(r"[^a-z0-9-]+", "-", str(t).lower().strip()).strip("-")
+        if venue_tag and tn in ("arxiv", "preprint"):
+            continue
         if TAG_RE.match(tn) and tn not in tags:
             tags.append(tn)
     tags = tags[:6]
@@ -414,6 +426,8 @@ def render_validated_node(
         f"title: {_yaml_quote(title)}",
         f"date: {_yaml_quote(date_str)}",
     ]
+    if kind == "paper" and venue_label:
+        fm_lines.append(f"venue: {_yaml_quote(venue_label)}")
     if kind == "paper" and arxiv_id:
         fm_lines.append(f"arxiv_id: {_yaml_quote(arxiv_id)}")
     fm_lines.append(f"url: {_yaml_quote(url)}")

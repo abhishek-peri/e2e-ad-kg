@@ -383,3 +383,39 @@ def scan_text_security(text: str) -> list[str]:
         if pat.search(text):
             findings.append(f"suspicious prompt-injection pattern ({label})")
     return findings
+
+
+# ---------------------------------------------------------------------------
+# Conference venue extraction (prefer conference venue/tag over arXiv preprint)
+# ---------------------------------------------------------------------------
+
+_CONFERENCE_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
+    ("NeurIPS", "neurips", re.compile(r"\b(?:NeurIPS|NIPS)\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("CoRL", "corl", re.compile(r"\b(?:CoRL|Conference\s+on\s+Robot\s+Learning)\s*(?:\(CoRL\)\s*)?['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("CVPR", "cvpr", re.compile(r"\bCVPR\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("ICCV", "iccv", re.compile(r"\bICCV\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("ECCV", "eccv", re.compile(r"\bECCV\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("ICLR", "iclr", re.compile(r"\bICLR\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("ICML", "icml", re.compile(r"\bICML\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("ICRA", "icra", re.compile(r"\bICRA\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("IROS", "iros", re.compile(r"\bIROS\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("RSS", "rss", re.compile(r"\bRSS\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("AAAI", "aaai", re.compile(r"\bAAAI\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("RA-L", "ra-l", re.compile(r"\b(?:RA-L|RAL)\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+    ("T-PAMI", "t-pami", re.compile(r"\b(?:T-PAMI|TPAMI)\s*['’]?(20\d{2})\b", re.IGNORECASE)),
+]
+
+
+def extract_conference_venue(text: str | None) -> tuple[str, str]:
+    """Extract (venue_label, conf_tag) e.g. ('NeurIPS 2026', 'neurips-2026') if accepted to a conference."""
+    if not text:
+        return "", ""
+    # Skip explicitly unaccepted / under-review mentions
+    if re.search(r"\b(under\s+review|submitted\s+to|rejected)\b", text, re.IGNORECASE):
+        return "", ""
+    for display_name, slug_prefix, pat in _CONFERENCE_PATTERNS:
+        m = pat.search(text)
+        if m:
+            year = m.group(1)
+            return f"{display_name} {year}", f"{slug_prefix}-{year}"
+    return "", ""
