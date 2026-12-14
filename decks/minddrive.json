@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/minddrive",
+  "generated_from": "https://arxiv.org/html/2512.13636",
+  "slides": {
+    "title": {
+      "title": "MindDrive: A Vision-Language-Action Model for Autonomous Driving via Online RL",
+      "subtitle": "Dual-LoRA Decision & Action Experts turn continuous trajectory RL into efficient discrete meta-action exploration in closed-loop CARLA",
+      "guiding_question": "Can we apply online closed-loop reinforcement learning to Vision-Language-Action driving models by shifting exploration from continuous waypoints into discrete linguistic meta-actions?",
+      "authors": "Haoyu Fu, Diankun Zhang, Zongchuang Zhao, Jianfeng Cui, Hongwei Xie, Bing Wang, Guang Chen, Hangjun Ye, Dingkang Liang, Xiang Bai (HUST, Xiaomi EV)",
+      "venue": "ECCV 2026",
+      "date": "2025-12-15",
+      "visual_tags": ["ECCV 2026", "Online VLA RL", "Dual-LoRA Experts", "PPO-KL"]
+    },
+    "motivation": {
+      "why_important": [
+        "VLA driving models bring commonsense reasoning to end-to-end driving, but pure imitation learning (IL) suffers from causal confusion and closed-loop error accumulation.",
+        "Online interactive RL lets VLAs learn causal traffic consequences through trial-and-error rather than fitting static offline logs."
+      ],
+      "prior_limitations": [
+        "Offline RL VLAs (RecogDrive, AutoVLA) rely on fixed datasets and handcrafted surrogate rewards without real environment interaction.",
+        "Language-only online RL formulates driving as VQA and struggles to ground abstract decisions into smooth, human-like continuous trajectories.",
+        "Running online RL directly in continuous multi-waypoint trajectory spaces suffers severe exploration inefficiency and slow convergence."
+      ],
+      "key_difference": [
+        "Decouples a single base LLM (0.5B or 3B) via two LoRA adapters: a Decision Expert selecting discrete linguistic meta-actions (7 speed + 6 path) and an Action Expert mapping them to continuous trajectories.",
+        "Propagates sparse closed-loop trajectory outcomes (+1 goal / -1 infraction) directly back into the Decision Expert's discrete language space via cached-embedding online PPO-KL."
+      ],
+      "figure": {
+        "path": "assets/decks/minddrive/fig_1.jpg",
+        "caption": "Fig. 1 — VLA RL paradigms: offline action-space RL lacks interaction, language-space VQA RL lacks trajectory grounding, whereas MindDrive bridges both via Dual-LoRA experts."
+      }
+    },
+    "method_overview": {
+      "one_liner": "IL-pretrain a dual-LoRA LLM (Decision Expert + Action Expert with VAE-GRU decoder) for one-to-one meta-action-to-trajectory mapping, then refine the Decision Expert via online CARLA PPO-KL.",
+      "inputs": "Multi-view camera images encoded by EVA-02-L vision encoder plus navigation language instructions L.",
+      "outputs": "Discrete linguistic speed/path meta-actions from Decision Expert mapped into 6 speed waypoints (3s @ 2Hz) and 20 geometric path waypoints (20m @ 1m).",
+      "modules": [
+        "Shared Vision Encoder & Base LLM — EVA-02-L visual backbone paired with lightweight Qwen2-0.5B or Qwen2.5-3B LLM shared across both experts.",
+        "Decision Expert (LoRA pi_d) — reasons over scene tokens and outputs discrete linguistic meta-actions (7 longitudinal speed + 6 lateral path classes).",
+        "Action Expert (LoRA pi_g) + VAE-GRU Decoder — reads special speed/path waypoint tokens and decodes multimodal, human-like continuous speed and path trajectories.",
+        "Online CARLA PPO-KL Engine — 24 parallel CARLA collectors roll out failed-under-IL routes, caching visual state embeddings for memory-efficient large-batch PPO updates with a shared-LLM MLP value head."
+      ],
+      "core_equation": "a* = argmax_{a in A} pi_d(a | V, L) * pi_g(a | V, L),   L_pi^rl = L_ppo + L_V' + beta * L_KL(P_ref || P_theta)",
+      "figure": {
+        "path": "assets/decks/minddrive/fig_2.jpg",
+        "caption": "Fig. 2 — MindDrive framework: Decision and Action Experts share one base LLM with separate LoRA adapters, bridging linguistic meta-action reasoning with VAE-GRU continuous planning."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "One-to-One Language-Action Mapping: IL pre-training on Chat-B2D + manually filtered planning QA binds each discrete meta-action to feasible human-style Action Expert trajectories, shrinking online RL search dramatically.",
+        "State-Embedding Replay Caching: pre-computing and caching vision encoder embeddings in the rollout buffer eliminates expensive multi-image re-encoding during PPO epochs and enables large batches.",
+        "Simple Sparse Outcome Rewards: +1 for reaching destination, -1 (with episode termination) for 4 CARLA infractions (collision, red light, off-road/30m deviation, stop sign), 0 otherwise — no complex reward shaping.",
+        "KL Regularization & Early Stopping: KL divergence against the IL reference policy and stopping at 2 online RL epochs prevent catastrophic forgetting of visual-linguistic scene understanding."
+      ],
+      "training_stages": [
+        "Stage 1 — Imitation Learning (950 Bench2Drive clips): jointly train EVA-02-L, both LoRA experts (rank=16), and VAE-GRU head on Chat-B2D reasoning + planning QA.",
+        "Stage 2 — Online Closed-Loop RL (44 interactive CARLA routes, 24 parallel workers): roll out policies, compute GAE (lambda=1.0 MC returns), and update Decision Expert LoRA + MLP value head via PPO-KL for 2 epochs."
+      ],
+      "losses": [
+        "Stage 1 IL Loss: L_BC (L1 speed/path waypoints) + L_CE (reasoning & meta-action tokens) + L_vae (KL alignment) + L_det (auxiliary detection).",
+        "Stage 2 Online RL Loss: clipped PPO surrogate L_ppo + MSE value loss L_V' + beta * L_KL(P_ref || P_theta)."
+      ],
+      "figure": {
+        "path": "assets/decks/minddrive/fig_3.jpg",
+        "caption": "Fig. 3 — Online RL pipeline: 24 parallel CARLA workers collect cached visual state embeddings, value estimates, discrete decisions, and sparse trajectory rewards into a replay buffer."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive Closed-Loop Benchmark (220 Routes, 44 Interactive Scenarios)", "Rollout vs. Unseen Route Generalization Split"],
+      "key_insights": [
+        "Lightweight 0.5B MindDrive reaches 78.04 DS / 55.09% SR (+2.19 DS / +5.79% SR over IL-only; +6.68 DS / +9.64% SR over offline-RL RecogDrive) at ~540 ms latency (2x faster than 7B ORION's 1106 ms).",
+        "Scaling to Qwen2.5-3B (MindDrive-L) reaches 80.59 DS / 58.26% SR (+4.81 DS / +7.55% SR over IL-only), surpassing AutoVLA (+1.75 DS) and traditional online-RL Raw2Drive (+9.23 DS).",
+        "PPO-KL beats Vanilla PPO by +3.31 DS / +8.36% SR and PPO-Entropy by +2.33 DS / +5.85% SR; online RL gains also generalize to unseen Bench2Drive routes (+4.70% SR: 54.71% -> 59.41%)."
+      ],
+      "table": {
+        "caption": "Bench2Drive Closed-Loop Results & Regularization Ablations (Tables 1, 3a & 5)",
+        "headers": ["Method", "LLM / Scheme", "Runtime (ms)", "DS ↑", "SR (%) ↑", "Mean Ability ↑"],
+        "rows": [
+          ["UniAD-Base", "- / IL", "-", "45.81", "16.36%", "-"],
+          ["Raw2Drive", "- / Online RL", "-", "71.36", "50.24%", "-"],
+          ["RecogDrive", "VLA / Offline RL", "~750", "71.36", "45.45%", "42.03%"],
+          ["ORION", "Vicuna-7B / IL", "~1106", "77.74", "54.62%", "-"],
+          ["MindDrive (IL-only)", "Qwen2-0.5B / IL", "~540", "75.85", "49.30%", "49.44%"],
+          ["MindDrive (PPO-Vanilla)", "Qwen2-0.5B / Online RL", "~540", "74.73", "46.73%", "-"],
+          ["MindDrive (PPO-KL, Ours)", "Qwen2-0.5B / Online RL", "~540", "78.04 (+2.19)", "55.09% (+5.79)", "56.94%"],
+          ["MindDrive-L (PPO-KL, Ours)", "Qwen2.5-3B / Online RL", "-", "80.59 (+4.81)", "58.26% (+7.55)", "-"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/minddrive/fig_4.jpg",
+        "caption": "Fig. 4 — Online RL epoch ablation: performance peaks sharply at 2 epochs (78.04 DS / 55.09% SR) before degrading to 73.69 DS / 45.12% SR by epoch 5 due to catastrophic forgetting."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First compelling demonstration of true online interactive RL for VLA autonomous driving, using sparse binary rewards without brittle dense reward engineering.",
+        "Dual-LoRA decoupling cleanly preserves human-like trajectory generation while making online RL tractable and fast (~50 ms per expert on Qwen2-0.5B).",
+        "Strong generalization beyond the 44 online rollout routes (+4.70% SR on unseen Bench2Drive routes) and sharp ablation evidence on PPO-KL and forgetting."
+      ],
+      "limitations": [
+        "Evaluated solely in CARLA due to lack of real-world interactive simulators; vision encoder accounts for ~400 ms of the ~540 ms total runtime.",
+        "Synchronizing identical initial states across parallel CARLA instances is hard, preventing multi-branch GRPO rollouts from identical states.",
+        "Sensitive to online RL duration: exceeding 2 epochs causes rapid catastrophic forgetting (DS drops from 78.04 to 73.69 by epoch 5)."
+      ],
+      "engineering_verdict": "Highly practical VLA post-training pattern: factorize reasoning (discrete meta-actions) from execution (continuous trajectories) via dual LoRA heads so online RL explores a tiny semantic space with KL anchoring.",
+      "discussion_question": "If paired with a forkable photorealistic simulator or 3DGS world model to unlock GRPO over MindDrive's discrete meta-actions, how far could a 0.5B-3B VLA scale without forgetting?"
+    }
+  }
+}

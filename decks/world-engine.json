@@ -1,0 +1,112 @@
+{
+  "node_id": "paper/world-engine",
+  "generated_from": "https://arxiv.org/html/2606.19836",
+  "slides": {
+    "title": {
+      "title": "World Engine: Towards the Era of Post-Training for Autonomous Driving",
+      "subtitle": "Closing the long-tail safety gap via failure-grounded 3DGS reconstruction, controllable diffusion traffic, and behaviour-regularized RL",
+      "guiding_question": "Can reinforcement post-training inside 3DGS-reconstructed, behaviour-augmented long-tail worlds outperform order-of-magnitude pre-training data scaling and improve a production ADAS fleet?",
+      "authors": "Tianyu Li, Li Chen, Caojun Wang, Haochen Liu, Kashyap Chitta, Zhenjie Yang, ..., Andreas Geiger, Peng Su, Hongyang Li (OpenDriveLab & Huawei ADS)",
+      "venue": "arXiv 2026",
+      "date": "2026-06-18",
+      "visual_tags": ["3DGS Simulation", "Behaviour World Model", "RL Post-Training", "Production ADAS"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autonomous driving faces the curse of scarcity: common driving scales smoothly with fleet data, but the rare near-miss interactions that define the safety boundary saturate rapidly.",
+        "Physical irreversibility prevents safe real-world RL exploration, making photorealistic interactive simulation essential for post-training safety alignment."
+      ],
+      "prior_limitations": [
+        "Passive pre-training data scaling yields diminishing returns on rare safety-critical scenarios (doubling nuPlan navtrain from 50k to 103k scenes barely moves rare closed-loop SR).",
+        "Post-training on static logged scenes or non-reactive synthetic replays either fails to fix interactive collisions or induces overly timid policies (EP drops from 46.71 to 32.49).",
+        "Manual synthetic scenarios often lack physical plausibility and sensor realism, creating sim-to-real transfer gaps."
+      ],
+      "key_difference": [
+        "Uses the pre-trained base policy as a diagnostic probe over real logs to discover exact failure-prone scenes, then reconstructs them into manipulable 3DGS worlds with a DiT Behaviour World Model.",
+        "Combines real-log + simulated-rollout experience mixing, hard experience mining, and KL-regularized RL to boost rare safety without forgetting common driving."
+      ],
+      "figure": {
+        "path": "assets/decks/world-engine/fig_1.jpg",
+        "caption": "Fig. 1 — World Engine paradigm shift: replacing passive data accumulation with failure-grounded 3DGS reconstruction, controllable traffic extrapolation, and RL post-training."
+      }
+    },
+    "method_overview": {
+      "one_liner": "World Engine mines real-log failure scenes from a pre-trained E2E policy, reconstructs compositional 3DGS worlds with a guided DiT traffic model, and runs KL-regularized RL post-training on mixed real and hard-mined rollouts.",
+      "inputs": "Multi-view surround cameras, LiDAR logs, 3D dynamic object bounding boxes, HD maps, and a pre-trained E2E base policy (BEVFormer + tracking/mapping + vocabulary-scoring planner).",
+      "outputs": "Post-trained E2E driving policy aligned with collision avoidance, drivable area, progress, TTC, and comfort constraints for real-world deployment.",
+      "modules": [
+        "Long-Tail Event Discovery — Non-reactive rollout of the pre-trained policy on real logs flags collision and off-road clips (e.g., 5,340 rare scenes mined from navtrain50pct).",
+        "Compositional 3DGS Simulation Engine — Separates static background and dynamic agents into a scene graph with LiDAR depth, patch NCC, pseudo-normal, and photometric exposure calibration for real-time free-viewpoint rendering.",
+        "Diffusion Behaviour World Model (DiT) — Generates diverse multi-agent trajectories over vectorized agent/map tokens with goal-conditioning masks and classifier guidance (collision separation, lane adherence), mixable with log replay and IDM.",
+        "Behaviour-Regularized RL Post-Trainer — Maximizes dense safety/progress/comfort return minus a KL penalty toward the pre-trained prior over a real-sim data mixture.",
+        "Hard Experience Miner — Prioritizes physically plausible frames exhibiting near-collisions, hard negotiations, or recovery maneuvers."
+      ],
+      "core_equation": "max_phi E_{tau~p}[ R(tau) - lambda * sum_t KL(pi_phi(.|o_t) || pi_ref(.|o_t)) ],   p = (1-alpha) p_real + alpha p_sim",
+      "figure": {
+        "path": "assets/decks/world-engine/fig_3.jpg",
+        "caption": "Fig. 4 — Production-level closed-loop simulation results (>10,000 scenarios) and representative BEV/camera interaction cases comparing the base ADS policy vs. World Engine post-training."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Geometric & Photometric 3DGS Fidelity: Combines L1+SSIM with inverse LiDAR depth, patch NCC, pseudo-normal TV, Gaussian flattening, out-of-bounds opacity penalties, per-camera affine color transforms, and OpenCV undistort/re-distort matching.",
+        "Controllable Counterfactual Traffic: Goal masks fix target/past tokens during DiT denoising while classifier guidance nudges surrounding vehicles toward realistic cut-ins, lane changes, and collision boundaries without retraining.",
+        "Dual Regularization Against Forgetting: Pairs policy-level KL anchoring to pi_ref with data-level real/sim mixing (e.g., 1.0M World Engine clips + 5.0M common clips in production).",
+        "Dense Multi-Objective Reward: Combines collision/drivable-area checks with PDM-normalized ego progress (weight 5.0), 1.0 s TTC binary margin (5.0), and human-calibrated comfort (2.0)."
+      ],
+      "training_stages": [
+        "nuPlan Pre-Training: 58.3M-param ResNet-50 + BEVFormer + UniAD-style tracking/mapping + scoring planner trained on 8x H100 (164h perception + 15h planning on navtrain50pct).",
+        "nuPlan World Engine Post-Training: Mines 5,340 long-tail scenes, synthesizes 31,508 rollout frames, and post-trains for 11 hours (8 epochs).",
+        "Production Huawei ADS Scale: Pre-trained on 80,000h (>10M 25 s clips, 40,000 Ascend 910B NPU-hours); post-trained on 1.0M WE + 5.0M common clips (15,000 NPU-hours) and tested on Huawei AITO M9."
+      ],
+      "losses": [
+        "3DGS Reconstruction: Weighted sum of L1, SSIM, inverse LiDAR depth, patch NCC, normal + TV, Gaussian flattening, and transient OOB opacity loss.",
+        "Behaviour World Model: Masked per-token noise-prediction MSE over agent trajectory tensors conditioned on vectorized map lanes.",
+        "RL Post-Training: Behaviour-regularized policy optimization maximizing shaped driving return minus KL divergence to pre-trained prior pi_ref."
+      ],
+      "figure": {
+        "path": "assets/decks/world-engine/fig_2.jpg",
+        "caption": "Fig. 3 — nuPlan open-loop vs. closed-loop evaluation protocol and safety-critical rare test-set composition (288 failure-prone 4 s scenarios from navtest)."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuPlan / NAVSIM navtest (12,146 common + 288 rare closed-loop scenes)", "Production Huawei ADS Sim (>10,000 closed-loop scenarios)", "Real-World On-Road Test (200 km, Huawei AITO M9)"],
+      "key_insights": [
+        "On 288 rare closed-loop nuPlan scenes, World Engine lifts the 50k-scene base model from 73.66% SR / 60.98 PDMS* to 88.89% SR / 70.12 PDMS*, beating 2x pre-training data and matching an extrapolated ~10x pre-training scale.",
+        "Ablation proves reactive Behaviour WM is essential: static rare synthetic replays inflate SR (87.20%) by driving timidly (EP collapses 46.71 -> 32.49, common PDMS drops 85.64 -> 82.61), while World Engine preserves common PDMS (88.95) and peaks PDMS* (70.12).",
+        "On an 80,000-hour production Huawei ADS model, World Engine cuts simulated collisions by up to 45.5% across >10,000 scenarios and completes a 200 km on-road test with zero disengagements."
+      ],
+      "table": {
+        "caption": "Post-Training Paradigm Comparison on nuPlan Common Open-Loop & Rare Closed-Loop Splits (Table 1)",
+        "headers": ["Method", "Common OL PDMS ↑", "Rare OL PDMS ↑", "Rare CL SR ↑", "Rare CL EP ↑", "Rare CL PDMS* ↑"],
+        "rows": [
+          ["Base model (50k pre-train)", "85.64", "47.14", "73.66%", "46.71", "60.98"],
+          ["SFT on rare logs", "87.50", "52.55", "74.51%", "47.59", "61.87"],
+          ["Post-train on common logs", "87.69", "49.36", "69.63%", "51.02", "60.21"],
+          ["Post-train on rare logs", "88.51", "59.20", "73.35%", "51.86", "62.78"],
+          ["Post-train on rare synth. replays", "82.61", "62.69", "87.20%", "32.49", "63.22"],
+          ["Rare rollouts w/o Behaviour WM", "88.53", "61.88", "77.96%", "56.74", "67.33"],
+          ["World Engine (Full)", "88.95", "59.83", "88.89%", "47.66", "70.12"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/world-engine/fig_4.jpg",
+        "caption": "Fig. 2 — Pre-training data scaling (12k to 103k scenes) saturates on rare cases, whereas World Engine post-training on the 50k base model jumps well past the scaling trend."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "End-to-end proof from open-source nuPlan ablations all the way to an 80,000-hour mass-produced ADAS stack and 200 km real-world on-road validation.",
+        "Cleanly exposes why binary collision/SR metrics alone mislead: static synthetic replays achieve high SR via timid driving, whereas reactive diffusion traffic + KL regularization improve true progress-aware PDMS*.",
+        "Real-time compositional 3DGS evaluation runs 576 non-reactive + reactive scenarios in just 25.48 minutes (~5.3 s/scenario, 6.63 GPU-hours)."
+      ],
+      "limitations": [
+        "Scene reconstruction relies on real logs equipped with synchronized multi-view cameras, LiDAR, and 3D dynamic object bounding boxes.",
+        "Academic closed-loop rare evaluation uses 4-second collision-centric clips rather than multi-minute long-horizon routes.",
+        "Full route-level deduplication between the 80,000-hour production pre-training corpus and the 200 km on-road test is infeasible at fleet scale."
+      ],
+      "engineering_verdict": "Landmark production blueprint for AV post-training: invest compute in failure-grounded 3DGS + controllable diffusion traffic + KL-regularized RL rather than brute-forcing 10x more passive fleet pre-training logs.",
+      "discussion_question": "As rare closed-loop RL post-training delivers 10x data-scaling leverage, what is the optimal compute split between passive fleet pre-training and synthetic world-engine post-training?"
+    }
+  }
+}

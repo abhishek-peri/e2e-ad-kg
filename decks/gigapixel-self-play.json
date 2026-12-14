@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/gigapixel-self-play",
+  "generated_from": "https://arxiv.org/html/2606.19641",
+  "slides": {
+    "title": {
+      "title": "Scaling Self-Play for End-to-End Driving",
+      "subtitle": "50k SPS batched bounding-box perspective simulation + Self-Play DAgger trains pixel E2E policies without human trajectory supervision",
+      "guiding_question": "Can large-scale pixel-based self-play in a fast abstract simulator replace offline human behavior cloning for robust real-world end-to-end driving?",
+      "authors": "Luke Rowe, Roger Girgis, Rodrigue de Schaetzen, Daphne Cornelisse, Alaap Grandhi, Felix Heide, Eugene Vinitsky, Christopher Pal, Liam Paull (Mila, UdeM, Polytechnique Montréal, Torc Robotics, NYU, Princeton)",
+      "venue": "arXiv 2026",
+      "date": "2026-06-17",
+      "visual_tags": ["Self-Play DAgger", "Gigapixel (50k SPS)", "Zero Human Trajectories", "Sim-to-Real"]
+    },
+    "motivation": {
+      "why_important": [
+        "Offline behavior cloning (BC) on human logs offers narrow state coverage and lacks closed-loop feedback, causing compounding errors in interactive traffic.",
+        "Self-play scales state coverage directly with compute, surfacing safety-critical multi-agent interactions that are vanishingly rare in logged datasets."
+      ],
+      "prior_limitations": [
+        "Fast batched self-play simulators (Gigaflow, PufferDrive) expose vectorized BEV states incompatible with pixel-input end-to-end driving models.",
+        "Photorealistic neural or graphics simulators (CARLA, HUGSIM) are ~1000x slower, making large-scale multi-agent self-play infeasible.",
+        "Direct pixel-space self-play RL at E2E model scale is prohibitively sample-inefficient and naturally outputs low-level controls rather than trajectories."
+      ],
+      "key_difference": [
+        "Introduces Gigapixel: GPU-batched Madrona perspective rendering of simplified cuboid/polyline worlds at 50k agent SPS on 1 GPU.",
+        "Replaces pixel RL with Self-Play DAgger from a privileged vectorized RL teacher, then adapts only perception to real cameras while freezing the planning head."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Train a compact vectorized self-play RL teacher, distill it into a pixel E2E student via multi-agent Self-Play DAgger in 50k SPS Gigapixel, and adapt only perception to real images.",
+      "inputs": "Ego-centric perspective camera pixels (abstract Gigapixel views during self-play; real camera images after adaptation), ego context, and driving persona vector c_i.",
+      "outputs": "Receding-horizon future trajectory tau = {(x_t, y_t, theta_t)} tracked by an LQR controller (supports scoring DrivoR or single-mode DrivoR-Reg heads).",
+      "modules": [
+        "Gigapixel Simulator — extends PufferDrive with Madrona GPU-batched rasterization & ray tracing of cuboid agents, lane strips, and traffic lights at 50k SPS.",
+        "Privileged Vectorized Teacher — 2.7M-param Gigaflow-style decentralized PPO policy trained for 25B steps on 335k nuPlan scenes with randomized reward personas c_i.",
+        "Self-Play DAgger Student — pixel E2E policy controlling ALL vehicles simultaneously; a forked simulator rolls out the teacher for H steps to generate per-agent trajectory targets.",
+        "Sim-to-Real Perception Adapter — freezes the self-play planning head and trains only the real-image encoder on paired (o_real, o_pix) observations."
+      ],
+      "core_equation": "min_{theta_per^real} E[(L_plan(pi^real(o^real), pi^sim(o^pix)) + lambda * ||E_per^real - E_per^sim||_2^2)]",
+      "figure": {
+        "path": "assets/decks/gigapixel-self-play/fig_1.jpg",
+        "caption": "Fig. 2 — Three-stage self-play E2E pipeline: (a) vectorized self-play RL teacher, (b) pixel student distilled via Self-Play DAgger in Gigapixel, (c) lightweight sim-to-real perception adaptation."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Multi-Agent Self-Play DAgger: every vehicle is controlled by pi_student, so interaction difficulty co-evolves with the policy and every agent multiplies supervision per sim step.",
+        "Forked Trajectory Distillation: rolling out the control-based RL teacher in a forked simulator for H steps produces native trajectory targets tau_i compatible with any E2E planner.",
+        "Persona Conditioning: randomizing per-agent reward weights c_i (collision, off-road, comfort, lane alignment, speed, red-light) during teacher RL and student DAgger creates diverse traffic.",
+        "Frozen-Planner Sim-to-Real Transfer: isolating visual adaptation to f_per with output + L2 feature alignment preserves closed-loop recovery learned in simulation."
+      ],
+      "training_stages": [
+        "Stage 1 — Vectorized Self-Play RL Teacher: 2.7M-param policy trained via decentralized PPO for 25B agent steps on 335k 20s nuPlan scenarios.",
+        "Stage 2 — Pixel Self-Play DAgger: DrivoR and DrivoR-Reg students trained for 150M steps in Gigapixel (~3000x more sample-efficient than direct pixel RL to pass score 60).",
+        "Stage 3 — Perception Adaptation: lightweight alignment on paired simulated-real frames from navtrain with frozen planning head and zero human trajectory labels."
+      ],
+      "losses": [
+        "Self-Play DAgger Planning Loss: L_plan(pi_student(o_pix), tau_teacher) over student-induced multi-agent state distribution d^{self-play}.",
+        "Sim-to-Real Joint Objective: trajectory distillation L_plan plus L2 latent feature alignment lambda * ||E_per^real - E_per^sim||_2^2."
+      ],
+      "figure": {
+        "path": "assets/decks/gigapixel-self-play/fig_4.jpg",
+        "caption": "Fig. 7 — Gigapixel ray-traced vs. rasterized front-view renderings across resolutions; rasterizer reaches ~1000x HUGSIM and ~4000x RAP throughput at 512x512."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["HUGSIM Closed-Loop Photorealistic Benchmark (E/M/H/X)", "NAVSIM-v2 navhard (Stage 1 & Stage 2 EPDMS)", "Gigapixel Held-Out 1,000 nuPlan Closed-Loop Scenarios"],
+      "key_insights": [
+        "Achieves HUGSIM SOTA (38.5 HD-Score, 50.1 RC) without human trajectory supervision, beating BC DrivoR (35.7) with 2.7x lower collision speed (1.95 vs 5.27 m/s) and lifting DrivoR-Reg by +60% relative (33.2 vs 20.7).",
+        "On NAVSIM-v2 navhard Stage 2 (perturbed recovery poses), Gigapixel-DrivoR gains +4.1 EPDMS over BC (63.5 vs 59.4) and Gigapixel-DrivoR-Reg gains +7.1 (45.5 vs 38.4).",
+        "Ablations confirm every ingredient: Self-Play DAgger beats single-agent DAgger (+3.1) and BC (+14.6); dropping L2 perceptual loss crashes HD-Score from 33.2 to 18.5 (15.8 if unfreezing planner)."
+      ],
+      "table": {
+        "caption": "Closed-Loop HUGSIM Benchmark & Adaptation Ablations (Tables 1 & 3)",
+        "headers": ["Method", "Human Traj?", "RC Avg ↑", "HD-Score E/M/H/X", "HD-Score Avg ↑"],
+        "rows": [
+          ["VAD (BC)", "Yes", "31.4", "36.3 / 9.5 / 8.0 / 11.5", "13.4"],
+          ["UniAD (BC)", "Yes", "45.9", "64.9 / 45.8 / 20.6 / 6.6", "32.7"],
+          ["DrivoR-Reg (BC)", "Yes", "40.5", "60.3 / 8.0 / 11.5 / 25.8", "20.7"],
+          ["Gigapixel-DrivoR-Reg (Ours)", "No", "49.2", "65.8 / 38.8 / 13.1 / 24.6", "33.2 (+12.5)"],
+          ["DrivoR (BC)", "Yes", "49.8", "73.3 / 34.6 / 18.8 / 32.5", "35.7"],
+          ["DrivoR (w/ SimScale)", "Yes", "46.4", "64.8 / 50.3 / 16.8 / 25.8", "38.1"],
+          ["Gigapixel-DrivoR (Ours)", "No", "50.1", "67.4 / 51.9 / 19.1 / 21.6", "38.5 (SOTA)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/gigapixel-self-play/fig_2.jpg",
+        "caption": "Fig. 5 — Closed-loop response to a stopping lead vehicle: Self-Play DrivoR (top) slows and smoothly detours around it, whereas BC DrivoR (bottom) maintains high speed and rear-ends it."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Proves high-throughput abstract pixel simulation (50k SPS) + Self-Play DAgger scales monotonically with compute and outperforms human BC without trajectory labels.",
+        "Clean architectural separation: closed-loop interaction is learned cheaply in simulation, while sim-to-real transfer only aligns the perception encoder.",
+        "Dramatically improves out-of-distribution recovery (NAVSIM-v2 Stage 2) and cuts average collision impact velocity by 2.7x on HUGSIM."
+      ],
+      "limitations": [
+        "Simplified cuboid/polyline geometry omits road debris, unusual obstacles, weather, lighting, and non-rigid actor gestures.",
+        "Teacher-student observability asymmetry (privileged BEV vs occluded perspective pixels) can generate targets unrecoverable from cameras alone.",
+        "Sim-to-real perception adaptation requires paired (real image, reconstructed abstract state) data, and initial scenes remain bound to nuPlan layouts."
+      ],
+      "engineering_verdict": "Compelling blueprint for compute-scalable AV training: decouple multi-agent closed-loop behavior learning in ultra-fast batched pixel simulators from lightweight real-sensor perception alignment.",
+      "discussion_question": "What is the optimal hybrid recipe combining Gigapixel self-play with real human driving logs (e.g., KL regularization) to capture rare visual hazards like road debris and police gestures?"
+    }
+  }
+}

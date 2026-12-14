@@ -1,0 +1,104 @@
+{
+  "node_id": "paper/agentmot",
+  "generated_from": "https://arxiv.org/html/2611.30389",
+  "slides": {
+    "title": {
+      "title": "AgentMoT: An Agentic Mixture-of-Transformers for End-to-End Autonomous Driving",
+      "subtitle": "Unifying direct-action, VLA, and world-action pathways with learned routing, LoRA task delegation, and execution-triggered self-scheduling",
+      "guiding_question": "How can an end-to-end driving model learn both which native reasoning/world-model pathway to run and when execution feedback warrants calling an agent or tool?",
+      "authors": "Qihang Huang, Collister Chua, YuJie Yan, Shiyu Fang, Zhan Chen, Haoran Xu, Zirui Li, Chen Lv (NTU, Tongji University)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-23",
+      "visual_tags": ["Mixture-of-Transformers", "Adaptive Routing", "Self-Scheduling", "Dual-Loop Evolution"]
+    },
+    "motivation": {
+      "why_important": [
+        "Direct-action, VLA reasoning, and world-model prediction have complementary strengths across driving abilities, yet running full world-action computation on every tick is prohibitively slow.",
+        "Over half of native-pathway training failures (32 of 61 failed routes) occur across all three native paradigms, motivating selective delegation to structured skills."
+      ],
+      "prior_limitations": [
+        "Fixed-pathway models pay full WAM latency (176.35 ms) even on simple maneuvers where direct-action A (38.87 ms) excels (e.g., overtaking).",
+        "Fixed-interval agent polling wastes compute: 72.4% of 40,042 pre-scheduling agent calls return empty updates or reaffirm the current task.",
+        "Static front-view perception misses critical rear cues such as approaching emergency vehicles."
+      ],
+      "key_difference": [
+        "Applies a relative-capability principle across three learned choices: contextual-bandit native routing (A/VLA/WAM), LoRA task delegation (G), and a learned self-scheduler screening wake-up events.",
+        "Couples closed-loop inner-loop learning (Router, G, self-scheduler) with an outer loop that attributes failures and refines skills and execution feedback."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "AgentMoT combines agent, world, and action experts into three selectable MoT pathways (A, VLA, WAM) coordinated by a 0.84M Router, a LoRA-adapted task selector G, and a learned execution-feedback self-scheduler.",
+      "inputs": "RGB-LiDAR BEV features, camera history (plus on-demand rear view for two-view queries), ego motion, navigation context, and execution-layer skill-target menus.",
+      "outputs": "6-waypoint (3 s) ego trajectory from the selected native pathway (A, VLA, or WAM) or a structured skill-target selection executed with closed-loop feedback.",
+      "modules": [
+        "Three Native MoT Pathways — Direct-action A (BEV -> action), VLA (Qwen3-VL-2B agent KV -> action), and WAM (agent -> world predicting 6 future BEV semantic maps at 0.5 s intervals -> action).",
+        "Lightweight Router (0.84M) — Two 5-member ensembles reading 64 BEV tokens + context every 4 ticks to choose A vs. deeper computation, then VLA vs. WAM.",
+        "Shared Agent Expert & Task Policy G — Shares Qwen3-VL-2B backbone via role-specific rank-64 LoRA adapters and separate KV caches to choose Native driving or a skill-target pair.",
+        "Agent Self-Scheduler — Screens ordinary execution wake-up requests (reconsider vs. keep) while mandatory interrupts (blockers, lack of progress, rear cues) invoke G directly.",
+        "Two-View Active Queries — Rear-vehicle cues trigger mandatory front+rear visual queries to confirm emergency vehicles before activating yielding skills."
+      ],
+      "core_equation": "Delta(x, a; a_0) = [B(x, a) - B(x, a_0)] - [C(x, a) - C(x, a_0)];   r^R(x, k) = S_plan(x, k) - lambda_d min(d(x, k), 3) - lambda_c l_k",
+      "figure": {
+        "path": "assets/decks/agentmot/fig_1.jpg",
+        "caption": "Fig. 2 — AgentMoT architecture: agent, world, and action experts form A/VLA/WAM pathways with role-specific LoRA adapters, contextual-bandit Router, and execution-feedback self-scheduler."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Full-Information Contextual-Bandit Routing: Generates paired 3-second plan rollouts for A, VLA, and WAM from identical recorded states (4 seeds) to train regret-minimizing routing with latency penalty.",
+        "KL-Regularized Agent Post-Training: Updates G's rank-64 LoRA task adapter on closed-loop task labels and two-view emergency examples while regularizing against pre-update responses to avoid forgetting.",
+        "Weighted-BCE Self-Scheduler: Trained on logged pre-call feedback to skip redundant confirmations (keeping 40.24% of ordinary wake-ups) while retaining 95.71% of reconsideration calls.",
+        "Outer-Loop Failure Attribution: LLM reviews failed closed-loop rollouts to separate routing/agent errors from skill-execution errors, guiding human-reviewed coding-agent updates to skills and wake-up rules."
+      ],
+      "training_stages": [
+        "Stage 1 (Open-Loop Initialization): Jointly trains A, VLA, and WAM on PDM-Lite logs + SimLingo VQA + GPT-annotated skill-target labels; initializes Router from PDM-Lite trajectory errors.",
+        "Stage 2 (Inner Loop — Closed-Loop Learning): Trains Router on 107k paired replay contexts (223 train routes), post-trains G on 387 episodes + 554 reference examples, and trains self-scheduler on 32.7k logged calls.",
+        "Stage 3 (Outer Loop — Capability Repair): Attributes residual closed-loop failures and refines skill solvers and execution wake-up rules before collecting fresh experience."
+      ],
+      "losses": [
+        "Router: Regret-weighted contextual bandit loss over 3 s route-score change minus capped expert deviation and latency cost (plus comfort-sensitive A-to-VLA refinement).",
+        "Task Policy G: L_G = L_ans + alpha * L_first (soft KL downweighting inapplicable skills) + beta_cl * L_KL_cl + beta_replay * L_KL_replay.",
+        "Self-Scheduler: Class-balanced weighted binary cross-entropy predicting reconsider vs. keep over pre-call execution feedback."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive v0.0.3 (220 routes, 5 abilities)", "Bench2Drive v0.0.4 (220 routes, 5 abilities)", "RTX 5090 Amortized Latency Profiling"],
+      "key_insights": [
+        "Sets SOTA among PDM-Lite models on Bench2Drive v0.0.3 (94.48 DS / 85.45% SR / 89.48% mean ability) and v0.0.4 (92.33 DS / 82.73% SR / 84.79% mean ability).",
+        "With skills disabled, learned routing reaches 89.70 DS / 73.64% SR (+1.79 DS and +4.09% SR over fixed WAM) while running fast pathway A on 54.84% of native plans.",
+        "Routing + self-scheduling cut amortized GPU compute by 50.51% (209.25 to 103.57 ms/tick) and cut G calls by 82.84%; ablating two-view queries drops 60-route SR by 10 pp (and emergency-vehicle DS from 100 to 70)."
+      ],
+      "table": {
+        "caption": "Bench2Drive v0.0.3 Comparison & Native Pathway Routing (Tables 1, 4 & 7)",
+        "headers": ["Method / Config", "B2D v0.0.3 DS ↑", "B2D v0.0.3 SR ↑", "Mean Ability SR / Latency"],
+        "rows": [
+          ["SimLingo (CVPR'25)", "85.07", "67.27%", "67.03% mean ability"],
+          ["BridgeDrive (ICLR'26)", "87.99", "74.99%", "73.15% mean ability"],
+          ["AutoMoT+ (ICML'26)", "89.42", "74.09%", "—"],
+          ["OccWAM (arXiv'26)", "90.45", "77.27%", "—"],
+          ["Fixed A / VLA / WAM (no skills)", "86.37 / 86.68 / 87.91", "69.55 / 68.18 / 69.55%", "38.9 / 158.0 / 176.4 ms"],
+          ["Learned Router (no skills)", "89.70", "73.64%", "99.03 ms avg native plan"],
+          ["Full AgentMoT (Ours)", "94.48 (v0.0.4: 92.33)", "85.45% (v0.0.4: 82.73%)", "89.48% / 103.57 ms/tick (-50.5%)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/agentmot/fig_2.jpg",
+        "caption": "Fig. 5 — Event-triggered two-view query: a rear-vehicle cue bypasses the self-scheduler, wakes G with front+rear images to confirm a police car, invokes the yield skill, and returns to native driving."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Rare system that improves both accuracy and latency simultaneously: learned routing beats every fixed expert pathway while halving amortized compute.",
+        "Clean separation of native planning (MoT pathways) and agentic tool selection (rank-64 LoRA adapter with separate KV cache) preserves backbone stability.",
+        "Directly demonstrates why active perception (execution-triggered rear two-view queries) is decisive for rare yielding rules."
+      ],
+      "limitations": [
+        "Outer-loop skill and wake-up code repairs still require human author review of coding-agent patches before closed-loop rollout collection.",
+        "Amortized compute (103.57 ms/tick on RTX 5090) excludes preprocessing and CPU execution-layer work, still exceeding typical 20 Hz embedded budgets.",
+        "Evaluated exclusively on CARLA Bench2Drive; cross-simulator transfer and real-world sensor generalization are not yet tested."
+      ],
+      "engineering_verdict": "Strong template for next-generation adaptive driving stacks: unify fast action, VLM reasoning, and world prediction inside one MoT, then train a cheap contextual-bandit router and event self-scheduler from closed-loop rollouts.",
+      "discussion_question": "Since paired 3-second plan replay makes pathway routing a full-information contextual bandit, can the same paired-rollout supervision train dynamic compute allocation in real-world shadow mode?"
+    }
+  }
+}

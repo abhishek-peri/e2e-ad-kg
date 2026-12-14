@@ -12,8 +12,8 @@ read_status: skimmed
 tags: [neurips-2026, spotlight, data-mixture, real-synthetic, co-training, data-scaling]
 summary: "NeurIPS 2026 Spotlight proposing closed-loop dynamic data mixture optimization to choose optimal scene types and quantities for real-synthetic E2E driving co-training under fixed compute budgets."
 edges:
-  uses_technique: [technique/real-synthetic-data-mixing]
-  implements_practice: [practice/shadow-mode-data-engine]
+  uses_technique: [technique/real-synthetic-data-mixing, technique/agentic-self-improvement-harness]
+  implements_practice: [practice/shadow-mode-data-engine, practice/agentic-closed-loop-flywheel]
   addresses_failure_mode: [failure_mode/long-tail-data-scarcity, failure_mode/sim-to-real-visual-gap]
 ---
 

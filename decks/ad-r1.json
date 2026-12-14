@@ -1,0 +1,101 @@
+{
+  "node_id": "paper/ad-r1",
+  "generated_from": "https://arxiv.org/html/2511.20325",
+  "slides": {
+    "title": {
+      "title": "AD-R1: Closed-Loop RL for E2E Driving with Impartial World Models",
+      "subtitle": "Curing 'optimistic bias' in 4D occupancy world models via Counterfactual Synthesis so agents can safely dream of danger during offline GRPO post-training",
+      "guiding_question": "Why do learned world models fail as RL critics for autonomous driving, and how can teaching them to faithfully forecast failures unlock plug-and-play policy refinement?",
+      "authors": "Tianyi Yan, Tao Tang, Xingtai Gui, Yongkang Li, Jiasen Zheng, Weiyao Huang, Lingdong Kong, Wencheng Han, Xia Zhou, Xueyang Zhang, Yifei Zhan, Kun Zhan, Cheng-zhong Xu, Jianbing Shen (Univ. of Macau, Li Auto, Sun Yat-sen Univ., HUST, NUS)",
+      "venue": "arXiv 2025",
+      "date": "2025-11-25",
+      "visual_tags": ["Impartial World Model", "Counterfactual Synthesis", "4D Occupancy", "GRPO Post-Training"]
+    },
+    "motivation": {
+      "why_important": [
+        "Imitation-trained E2E policies struggle with distributional shift and long-tail safety failures, motivating closed-loop RL inside learned 3D/4D generative world models.",
+        "A world model serving as an RL critic must answer 'what happens if I take this unsafe action?' with strict causal honesty."
+      ],
+      "prior_limitations": [
+        "External graphics simulators (CARLA) have visual sim-to-real gaps, 2D layout simulators lack 3D geometry, and static 3DGS reconstructions are costly to scale.",
+        "Existing 4D world models (DOME, I2-World) are trained exclusively on safe expert logs and suffer severe 'optimistic bias'—making pedestrians vanish or grass turn into asphalt under unsafe commands.",
+        "Naively running RL inside an optimistic world model actively degrades driving policies (dropping DiffusionDrive NAVSIM PDMS from 88.1 down to 85.3)."
+      ],
+      "key_difference": [
+        "Introduces Counterfactual Synthesis (20% synthetic off-road, static-penetration, and dynamic-collision curriculum) + Trajectory-Aware Gating (TAG) + Ego-Trajectory Fidelity Loss to build an Impartial World Model (IWM).",
+        "Uses the frozen IWM as an offline GRPO critic with physically grounded 4D volumetric rewards (VC-IoU, vertical clearance, road Z-stability) to refine any policy plug-and-play."
+      ],
+      "figure": {
+        "path": "assets/decks/ad-r1/fig_1.jpg",
+        "caption": "Fig. 1 — External simulator RL vs. AD-R1's internal Impartial Occupancy World Model paradigm, illustrating how optimistic bias breaks causal failure forecasting."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Train a 4D Impartial Occupancy World Model on an 80:20 real-to-counterfactual failure mix with TAG and ego-fidelity supervision, then refine diffusion/VLA policies via offline GRPO with 4D rewards.",
+      "inputs": "Historical 3D semantic occupancy sequence O_{<=t} (and sensor observations O_t + command G for the policy) plus candidate ego trajectory T_ego.",
+      "outputs": "Predicted 4D future semantic occupancy grids {O_hat_{t+k}} scored into scalar rewards for updating the refined driving policy pi_theta.",
+      "modules": [
+        "I2-Scene Tokenizer & I2-Former Backbone — compresses historical 3D occupancy grids into latent tokens and autoregressively forecasts future 4D occupancy conditioned on T_ego.",
+        "Counterfactual Synthesis Pipeline — programmatically warps real nuScenes occupancy sequences via rigid-body transforms along smooth off-road, static-collision, and dynamic-intercept paths.",
+        "Trajectory-Aware Gating (TAG) & Ego Fidelity Loss — gates scene features along the rasterized ego trajectory mask and penalizes L2 drift of predicted ego voxel centers.",
+        "Offline GRPO + 4D Reward Critic — rolls out G candidate trajectories inside the frozen IWM, computes group-standardized advantages from 4D volumetric rewards, and adds BC anchoring."
+      ],
+      "core_equation": "L_total = L_RL(GRPO) + lambda * L_BC,   with   L_IWM = L_baseline + lambda_f * sum_k w_k ||p_hat_ego^{t+k} - p_ego^{t+k}||_2^2",
+      "figure": {
+        "path": "assets/decks/ad-r1/fig_4.jpg",
+        "caption": "Fig. 4 — Qualitative failure forecasting: when commanded off-road, DOME hallucinates the greenbelt disappearing, whereas AD-R1's IWM faithfully predicts the off-road excursion."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Hierarchical Counterfactual Curriculum: generates smooth kinematic failure paths toward (1) off-road boundaries, (2) static buildings/barriers, and (3) dynamic agent constant-velocity intercepts, warping future voxels with rigid transforms T_k.",
+        "Causal Fidelity Enforcement: TAG (F_gated = F_scene * A_traj) prevents ignoring obstacles along the commanded path; L_fidelity stops the world model from autonomously 'swerving' the ego car away from collisions.",
+        "Physically Grounded 4D Rewards: penalizes Volumetric Collision IoU (w_coll = -20), off-road/sidewalk footprint (w_off = -10), 3D overhead vertical clearance bubble (w_clr = -15), and road Z-height variance (w_stab = -2) alongside progress (+1) and velocity (+0.5).",
+        "Offline Diffusion-MDP GRPO: samples G trajectories from the pretrained policy, normalizes rewards within each group, and anchors updates with BC loss against pi_ref."
+      ],
+      "training_stages": [
+        "Stage 1 — Impartial World Model Training: trains I2-World + TAG on 80% real nuScenes + 20% Counterfactual Synthesis failures using L_baseline + lambda * L_fidelity.",
+        "Stage 2 — Plug-and-Play Offline RL Post-Training: freezes IWM as an internal dream-critic and optimizes pretrained DiffusionDrive or RecogDrive policies with GRPO + BC regularization."
+      ],
+      "losses": [
+        "World Model Objective: L_baseline + lambda * L_fidelity (penalizing predicted vs. commanded ego voxel centroid L2 error).",
+        "Policy Refinement Objective: L_RL = -(1/G) sum_i log pi_theta(T^(i)|O_t) * A_hat_i  +  lambda * E[-log pi_theta(T_ref|O_t)]."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Risk Foreseeing Benchmark (RFB, new failure-forecasting benchmark)", "NAVSIM Closed-Loop Planning Benchmark (PDMS)", "nuScenes 4D Occupancy Dataset"],
+      "key_insights": [
+        "On RFB, IWM more than doubles failure forecasting f-IoU vs I2-World (45.91 vs 21.44; DOME 14.21) and boosts G-IoU to 40.21% and DAF to 25.10.",
+        "Naive RL with standard I2-World hurts DiffusionDrive on NAVSIM (88.1 -> 85.3 PDMS); adding Counterfactual Synthesis flips this to 89.1, +TAG/Fidelity reaches 89.3, and +4D Rewards reaches 89.8 (+1.7 PDMS, Coll. Rate 1.8% -> 1.6%).",
+        "80:20 Real:Counterfactual data ratio is optimal (89.8 PDMS) vs 90:10 (88.2) and 50:50 (87.4, which distorts nominal traffic dynamics); AD-R1 also boosts RecogDrive by +1.1% PDMS."
+      ],
+      "table": {
+        "caption": "RFB Failure Forecasting & NAVSIM Closed-Loop Ablations (Tables 1, 2 & 3)",
+        "headers": ["Model / Configuration", "RFB G-IoU ↑", "RFB f-IoU ↑", "NAVSIM NC ↑", "NAVSIM DAC ↑", "NAVSIM PDMS ↑"],
+        "rows": [
+          ["DOME (Standard WM)", "21.01%", "14.21", "-", "-", "-"],
+          ["I2-World (Standard WM)", "30.91%", "21.44", "-", "-", "-"],
+          ["DiffusionDrive (IL Base)", "-", "-", "98.2", "96.2", "88.1"],
+          ["+ I2-World RL (Optimistic)", "30.91%", "21.44", "-", "-", "85.3 (-2.8)"],
+          ["+ IWM (Counterfactual Synth.)", "37.22%", "-", "-", "-", "89.1 (+1.0)"],
+          ["+ IWM (CS + TAG & Fidelity)", "40.21%", "45.91", "-", "-", "89.3 (+1.2)"],
+          ["DiffusionDrive + AD-R1 (Full)", "40.21%", "45.91", "98.5", "97.5", "89.8 (+1.7)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Pinpoints and quantifies a critical failure mode of world-model RL ('optimistic bias') via the new Risk Foreseeing Benchmark.",
+        "Demonstrates that a 20% counterfactual failure curriculum plus TAG and Ego-Trajectory Fidelity Loss flips world-model RL from actively harmful (-2.8 PDMS) to strongly beneficial (+1.7 PDMS).",
+        "4D volumetric occupancy rewards unlock safety checks invisible to 2D BEV (impact severity via VC-IoU, overhead vertical clearance, and road-surface Z-stability)."
+      ],
+      "limitations": [
+        "Counterfactual Synthesis depends on ground-truth 3D annotations (nuScenes) for scene decomposition rather than purely unlabeled perception.",
+        "Dynamic-agent counterfactuals assume linear/constant-velocity motion and rigid voxel warping, omitting reactive traffic responses or physical post-collision deformation.",
+        "Offline single-step trajectory evaluation on NAVSIM still requires testing on longer-horizon interactive closed-loop benchmarks."
+      ],
+      "engineering_verdict": "Must-adopt principle for world-model-in-the-loop RL: never deploy a safe-log-only world model as an RL critic without counterfactual failure training and explicit ego-command fidelity losses.",
+      "discussion_question": "How can Counterfactual Synthesis scale beyond annotated datasets using auto-labeling perception while modeling reactive multi-agent responses to unsafe ego maneuvers?"
+    }
+  }
+}

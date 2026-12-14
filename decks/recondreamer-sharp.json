@@ -1,0 +1,105 @@
+{
+  "node_id": "paper/recondreamer-sharp",
+  "generated_from": "https://arxiv.org/html/2611.04173",
+  "slides": {
+    "title": {
+      "title": "ReconDreamer#: Self-Evolving Reconstruction & Generation for Dynamic Driving Scenes",
+      "subtitle": "Closing the novel-view degradation gap via trajectory round-trip self-evolution and a LiDAR-constrained Adaptive Ground Model",
+      "guiding_question": "How can a generative video restorer and a 3DGS driving scene mutually evolve across rounds so novel-trajectory artifacts match real sensor ground truth?",
+      "authors": "Songling Liu, Guosheng Zhao, Xiaofeng Wang, Chaojun Ni, Guan Huang, Jiwen Lu, Xingang Wang, Zheng Zhu (CASIA, UCAS, Tsinghua University, Giga AI)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-03",
+      "visual_tags": ["Self-Evolving 3DGS", "DriveRestorer", "Adaptive Ground Model", "Closed-Loop Sim"]
+    },
+    "motivation": {
+      "why_important": [
+        "Closed-loop AV evaluation and RL require photorealistic 3DGS neural simulators that remain geometrically faithful even under large 3-6 m lateral lane shifts.",
+        "Generative video restoration priors (DriveRestorer) help repair extrapolated views, but their benefit is bottlenecked by how their degraded-real training pairs are constructed."
+      ],
+      "prior_limitations": [
+        "ReconDreamer and ReconDreamer++ construct restoration pairs from under-fitted 3DGS renders along recorded trajectories, while FreeSim uses hand-crafted primitive noise.",
+        "These synthetic degradations fail to match true lateral viewpoint-extrapolation artifacts encountered at inference time, capping 3D reconstruction fidelity.",
+        "ReconDreamer++ freezes ground Gaussian positions and counts rigidly to LiDAR point clouds, causing road holes and weak geometric adaptability."
+      ],
+      "key_difference": [
+        "Introduces Trajectory Round-Trip Self-Evolution: an auxiliary 3DGS trained on restored novel trajectories renders back at recorded poses to mine genuine viewpoint-shift degradations paired with REAL video ground truth.",
+        "Replaces fixed road primitives with an Adaptive Ground Model (AGM) combining surface-mesh initialization, tangential splitting, and local LiDAR soft planar constraints."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Iteratively alternate between DriveRestorer video repair and converged auxiliary round-trip 3DGS reconstruction while optimizing road Gaussians under local LiDAR soft planar constraints.",
+      "inputs": "Multi-view recorded driving videos, camera poses, segmented LiDAR ground points P_g, and novel target trajectories (e.g., +/-3 m and +/-6 m lateral shifts).",
+      "outputs": "Self-evolved video restoration model R_k and high-fidelity dynamic 3DGS scene G_k capable of coherent original- and novel-trajectory rendering.",
+      "modules": [
+        "Main Dynamic 3DGS Scene (G_k) — inherits ReconDreamer++ scene decomposition, sensor depth supervision, and NTDNet, upgraded with AGM and multi-generation DriveRestorer supervision.",
+        "Auxiliary Round-Trip 3DGS (G'_k) — trained to convergence solely on G_{k-1}'s novel-trajectory renders (without a restorer), then rendered back at recorded poses to expose authentic viewpoint-shift artifacts.",
+        "Self-Evolving DriveRestorer (R_k) — video diffusion restorer retrained on accumulated real-target pair sets union(D_1..D_k) with progressively more novel trajectories per round.",
+        "Adaptive Ground Model (AGM) — initializes road Gaussians on a reconstructed LiDAR mesh (0.10 m edge length), splits large primitives strictly tangentially, protects road support from opacity-only pruning, and projects means to local planes."
+      ],
+      "core_equation": "L_g = (lambda_p/N_g) sum |n_i^T(mu_hat_i - p_i)| + (lambda_o/N_g) sum (1 - |n_i^T r_{i,q_i}|) + (lambda_f/N_g) sum s_{i,b_i}",
+      "figure": {
+        "path": "assets/decks/recondreamer-sharp/fig_1.jpg",
+        "caption": "Fig. 1 — Self-evolving reconstruction-restoration loop: DriveRestorer improves novel views -> trains auxiliary 3DGS -> renders back to recorded poses to mine real-target degraded pairs for the next round."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Round-Trip Pair Mining Without Hallucinated Labels: because the auxiliary scene G'_k returns to the original recorded trajectory, restoration targets are ALWAYS authentic recorded sensor frames rather than synthetic videos.",
+        "Progressive Distribution Alignment: expanding novel-trajectory coverage across rounds R_1 -> R_4 keeps DriveRestorer synchronized with the evolving failure modes of the 3DGS model.",
+        "Tangential Ground Splitting & Plane Maintenance: splits large ground Gaussians via mu_child = mu_i + (I - n_i n_i^T) u_{i,l} and periodically projects base centers onto local LiDAR plane centroids p_i.",
+        "Dense, Sensor-Aligned Road Coverage: AGM expands ground primitives from 458,569 to 781,687 in tested scenes, filling road holes while keeping sensor-plane residual e_perp tightly concentrated."
+      ],
+      "training_stages": [
+        "Round 1 (Bootstrap): construct initial pair set D_1 from under-converged Street Gaussians, train R_1, and optimize scene G_1.",
+        "Rounds k = 2..4 (Self-Evolution): render expanded novel trajectories from G_{k-1} -> train converged auxiliary G'_k without generator -> render recorded poses to build D_k -> retrain R_k on union(D_1..D_k) -> update G_k."
+      ],
+      "losses": [
+        "AGM Ground Regularizer L_g: penalizes point-to-plane offset, normal-axis misalignment of the thinnest Gaussian axis, and thickness along the surface normal.",
+        "Scene Reconstruction Supervision: combines recorded-view photometric + LiDAR depth losses with R_k-restored novel-view supervision and NTDNet."
+      ],
+      "figure": {
+        "path": "assets/decks/recondreamer-sharp/fig_2.jpg",
+        "caption": "Fig. 2 — Trajectory round-trip pair construction: novel-view restoration trains an auxiliary 3DGS that returns to recorded camera poses to generate authentic degraded-real training pairs."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Waymo Open Dataset (0m / 3m / 6m shifts)", "nuScenes (0m / 3m / 6m shifts)", "PandaSet (2m/3m lateral & 1m vertical shifts)", "EUVS Level 1 (Real Cross-Lane Captures)"],
+      "key_insights": [
+        "Improves ALL 9 Waymo metrics over ReconDreamer++: at 6-m shift, cuts FID by 15.1% (111.92 -> 94.99), lifts NTA-IoU by +8.8% (0.489 -> 0.532) and NTL-IoU by +3.0% (56.57 -> 58.29), while boosting recorded PSNR (36.29 -> 36.89).",
+        "Cuts 6-m shift FID by 28.5% on nuScenes (187.51 -> 133.99), lowers PandaSet 1-m vertical-shift FID (62.40 -> 53.65), and beats ReconDreamer++ on real cross-lane EUVS views (PSNR 21.59 vs 20.52).",
+        "Self-Evolution and AGM are strictly synergistic (Delta_int = +1.51 on Waymo 6-m NTL-IoU); iterating DriveRestorer R_1 -> R_4 monotonically drops 6-m FID from 108.10 -> 101.94 -> 99.45 -> 94.99."
+      ],
+      "table": {
+        "caption": "Waymo Novel-View Benchmarks & Self-Evolution Generations (Tables II, VI & VII)",
+        "headers": ["Method / Variant", "Rec. PSNR ↑", "Rec. LPIPS ↓", "3m FID ↓", "6m NTA-IoU ↑", "6m NTL-IoU ↑", "6m FID ↓"],
+        "rows": [
+          ["Street Gaussians", "36.50", "0.1149", "130.75", "0.3740", "49.27", "213.04"],
+          ["DriveDreamer4D", "34.37", "0.1321", "113.45", "0.1590", "50.09", "261.81"],
+          ["ReconDreamer", "34.31", "0.1519", "93.56", "0.4670", "52.58", "149.19"],
+          ["ReconDreamer++", "36.29", "0.1076", "72.02", "0.4890", "56.57", "111.92"],
+          ["+ AGM Only (R_1)", "36.72", "0.1015", "71.72", "0.5070", "57.40", "108.10"],
+          ["+ Self-Evolution Only", "36.43", "0.1072", "70.45", "0.5120", "55.95", "100.11"],
+          ["ReconDreamer# (AGM + R_4)", "36.89", "0.0953", "66.42", "0.5320", "58.29", "94.99 (-15.1%)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/recondreamer-sharp/fig_3.jpg",
+        "caption": "Fig. 3 — Waymo qualitative comparison across 0-m, 3-m, and 6-m lateral shifts: ReconDreamer# preserves sharp vehicles, road markings, and roadside geometry where prior 3DGS methods smear."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clever round-trip trick solves the hardest problem in generative neural sim: mining genuine novel-view extrapolation artifacts while keeping 100% real sensor ground truth.",
+        "Demonstrates consistent, monotonic improvements across 4 generations (R_1 -> R_4) and 4 datasets including real independently captured cross-lane views (EUVS).",
+        "Shows why generative restoration alone is not enough—pairing DriveRestorer with LiDAR-grounded AGM prevents lane-geometry drift under extreme 6-m shifts."
+      ],
+      "limitations": [
+        "Round-trip pair mining only supervises geometry visible from the recorded trajectory and cannot verify permanently occluded regions.",
+        "Multi-round offline auxiliary reconstruction and restorer retraining add significant offline compute overhead, and AGM increases ground primitive count.",
+        "Local LiDAR plane assumptions can degrade near abrupt curbs, steep elevation changes, or erroneous ground segmentation."
+      ],
+      "engineering_verdict": "Major upgrade for neural closed-loop AV simulation infrastructure (e.g., RAD/AlpaSim-style 3DGS worlds), dramatically extending usable lateral deviation bounds out to 6 meters without collapsing visual realism.",
+      "discussion_question": "Does extending 3DGS lateral rendering fidelity out to 6 meters finally eliminate the view-extrapolation bottleneck for closed-loop vision RL policies, or do reactive dynamic actors remain the limiting factor?"
+    }
+  }
+}

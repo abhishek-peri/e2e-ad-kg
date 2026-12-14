@@ -1,0 +1,99 @@
+{
+  "node_id": "paper/ria-world-model",
+  "generated_from": "https://arxiv.org/html/2605.24004",
+  "slides": {
+    "title": {
+      "title": "Reason–Imagine–Act: Closed-Loop LLM Decision Making with World Models for Autonomous Driving",
+      "subtitle": "Inference-time coupling of an LLM semantic reasoner with an action-conditioned RSSM world model for online physical safety verification",
+      "guiding_question": "How can an inference-time LLM driving reasoner verify physical feasibility before acting and self-correct from dynamics feedback without policy fine-tuning?",
+      "authors": "Zhengqi Sun, Yiwen Sun, Boxuan Liu, Tailai Chen, Tianxu Guo, Jiabin Liu (Peking University, BIGAI, CAU, CRSC)",
+      "venue": "IEEE ITSC 2026",
+      "date": "2026-05-19",
+      "visual_tags": ["Post-Training", "IEEE ITSC 2026", "LLM + World Model", "Online Verification", "CARLA"]
+    },
+    "motivation": {
+      "why_important": [
+        "LLMs offer strong commonsense reasoning, traffic-rule comprehension, and explainability for long-tail driving situations.",
+        "Bridging rule-aware semantic intent with physically safe, kinematically feasible execution at decision time is essential for closed-loop reliability."
+      ],
+      "prior_limitations": [
+        "Semantics-only LLM planners behave like a 'brain in a vat', emitting logically plausible intents that cause physical hallucinations and unsafe maneuvers.",
+        "Most driving world models focus on offline pixel video synthesis or pre-training auxiliaries rather than real-time online candidate verification.",
+        "One-shot candidate ranking without persistent verification feedback causes LLMs to oscillate or repeatedly propose unsafe maneuvers."
+      ],
+      "key_difference": [
+        "Tightly couples a training-free LLM reasoner with a compact structured-state RSSM world model performing 1-second counterfactual rollouts over candidate sub-actions.",
+        "Feeds physical verification outcomes and execution summaries back into the LLM memory buffer every cycle for iterative closed-loop self-correction."
+      ],
+      "figure": {
+        "path": "assets/decks/ria-world-model/fig_1.jpg",
+        "caption": "Fig. 1 — Reason–Imagine–Act overview: LLM proposes templates and candidates, the world model imagines 1 s futures, and the safety scorer selects actions with closed-loop feedback."
+      }
+    },
+    "method_overview": {
+      "one_liner": "At every control step, an LLM selects an action template, an action-conditioned structured RSSM world model rolls out 1-second futures for candidate sub-actions, and a safety scorer executes the safest option while returning physical feedback to the LLM.",
+      "inputs": "Privileged structured observations s_t (ego kinematics, road topology/signals/boundaries, surrounding agent poses/velocities) and persistent recent behavior/verification memory m_t.",
+      "outputs": "Safest verified sub-action u_t* mapped with four WM risk hints into CARLA Traffic Manager execution modes, plus physical feedback appended to LLM memory.",
+      "modules": [
+        "Structured RSSM World Model — combines spatial social attention (ego-neighbor interaction risk) with temporal GRU recurrence and residual next-state decoding.",
+        "LLM Reasoner (DeepSeek V3.2) — outputs JSON-constrained discrete template g_t (7 actions) and rationale conditioned on scene state and verification memory.",
+        "Sub-Action Candidate Generator — expands g_t into compact calibrated intensity triplets/quadruplets (e.g., soft/base/hard speed, brake, or lane-change bias).",
+        "Imagine Rollout & Safety Scorer — simulates 1 s horizons for each candidate and minimizes C(tau) = p_crit + p_dist + p_lane with pre/post hard-constraint fallbacks.",
+        "Risk-Aware TM Backend & Feedback Loop — computes 4-factor risk r = r_gap + r_ttc + r_static + r_lane to set low/med/high-risk TM modes and feeds outcomes back to LLM."
+      ],
+      "core_equation": "s_hat_{t+1} = s_t + g_dec(h_t, z_t, a_t);   u_t* = argmin_j [100*1[d_min<3m] + max(0, 8-d_min)^2 + p_lane]",
+      "figure": {
+        "path": "assets/decks/ria-world-model/fig_2.jpg",
+        "caption": "Fig. 2 — Complete Reason–Imagine–Act closed-loop pipeline connecting structured state extraction, LLM template reasoning, WM candidate rollouts, safety scoring, and TM control."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Ranking-Oriented Compact World Model: Predicts structured geometric states rather than pixels so lane departure, gap collapse, and stop-line violations are directly computable in 1 s rollouts.",
+        "Near-Failure Boundary Training: Augments CARLA TM trajectories with epsilon=0.2 noise exploration plus short critical windows right before collisions/off-road events to sharpen safety boundaries.",
+        "Two-Stage Hard Safety Guardrails + Risk Modes: Applies pre-rollout imminent front-collision short-circuits, post-scoring overrides, and bucketized WM risk hints (r >= 5 high-risk mode).",
+        "Persistent Physical Feedback Memory: Tells the LLM why candidates failed (e.g., predicted side-collision on lane change), eliminating oscillations and slashing hard-braking events."
+      ],
+      "training_stages": [
+        "World Model Offline Training: Train structured social-attention + GRU RSSM on CARLA TM + epsilon=0.2 perturbed trajectories with boundary failure windows.",
+        "Inference-Time Closed-Loop Deployment (No Policy Fine-Tuning): Freeze DeepSeek V3.2 API and RSSM weights; run Reason -> Imagine (1 s rollouts) -> Act + Feedback online."
+      ],
+      "losses": [
+        "Multi-step discounted state prediction loss: L_WM = (1/H) sum_{k=1}^H gamma^k ||s_hat_{t+k} - s_{t+k}||_2^2 + lambda * L_latent (KL regularization).",
+        "Online inference safety cost C(tau) penalizing critical proximity (<3 m), clearance margin (<8 m), and lane-change vs. lane-keeping lateral offset."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["CARLA 0.9.15 Randomized Point-Goal Navigation (1,000 Episodes Across Multiple Towns, N_v=30 Vehicles, N_p=8 Pedestrians)", "Training-Free Closed-Loop Comparison (CARLA TM, MADA, LLM w/o WM)"],
+      "key_insights": [
+        "Adding WM verification to the same LLM boosts Route Completion +18.84pp (61.21% -> 80.05%) and Arrival Rate +20.90pp (30.20% -> 51.10%) while halving Collision Rate (0.40% -> 0.20%).",
+        "Physical verification feedback dramatically smooths control vs. LLM w/o WM: hard brakes drop 88% (207.41 -> 24.58/route), high jerk drops 38% (87.85 -> 54.77), and MAJ drops 68% (97.43 -> 31.21).",
+        "Outperforms training-free baselines under identical interfaces: CARLA TM (46.47% RC, 16.00% ColR) and MADA (21.88% RC, 53.00% ColR), with a minor off-road trade-off vs. native TM (0.19 vs. 0.00)."
+      ],
+      "table": {
+        "caption": "CARLA 0.9.15 Closed-Loop Point-Goal Navigation Across 1,000 Episodes (Table III)",
+        "headers": ["Method", "RC (%) ↑", "AR (%) ↑", "ColR (%) ↓", "RedL / Stop ↓", "OffR ↓", "HB / MAJ ↓"],
+        "rows": [
+          ["MADA baseline policy", "21.88", "22.40", "53.00", "0.30 / 0.19", "1.71", "289.40 / 51.30"],
+          ["CARLA TM", "46.47", "13.40", "16.00", "0.75 / 0.12", "0.00", "33.80 / 72.80"],
+          ["LLM w/o WM verification", "61.21", "30.20", "0.40", "0.03 / 0.01", "0.28", "207.41 / 97.43"],
+          ["RIA: LLM+WM (Ours)", "80.05", "51.10", "0.20", "0.01 / 0.09", "0.19", "24.58 / 31.21"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly demonstrates that lightweight 1-second structured RSSM rollouts suffice for online candidate safety ranking without expensive pixel video generation.",
+        "Large, statistically grounded 1,000-episode CARLA ablation proves WM verification + feedback—not just the LLM—drives both progress (+18.8pp RC) and comfort (-88% hard brakes).",
+        "Zero policy fine-tuning required; modular template + sub-action intensity design keeps the LLM output space compact and auditable."
+      ],
+      "limitations": [
+        "Uses privileged simulator state rather than raw camera/LiDAR sensor inputs, deferring perception uncertainty and sensor noise.",
+        "Delegates low-level continuous actuation to CARLA Traffic Manager rather than outputting end-to-end trajectories or direct control commands.",
+        "Relies on cloud API calls (DeepSeek V3.2) in synchronous simulation; real-time onboard inference latency and compute budgets are not evaluated."
+      ],
+      "engineering_verdict": "Strong design template for runtime VLM/LLM safety guardrails: keep the world model in compact structured state space for fast 1 s counterfactual screening, and return rejection diagnostics to the reasoner.",
+      "discussion_question": "When replacing privileged state with noisy perception outputs, how should RIA's world-model safety scorer account for perception uncertainty to avoid overly conservative high-risk mode triggers?"
+    }
+  }
+}

@@ -12,7 +12,7 @@ read_status: skimmed
 tags: [corl-2026, video-world-model, noise-optimization, stress-testing, inference-steering]
 summary: "Steers diffusion-based video world model imaginations toward high-impact yet plausible corner-case outcomes at inference time via initial-noise optimization for robust policy evaluation and improvement."
 edges:
-  uses_technique: [technique/world-model-pretraining, technique/generative-adversarial-sim-rl]
+  uses_technique: [technique/world-model-pretraining, technique/generative-adversarial-sim-rl, technique/agentic-self-improvement-harness]
   addresses_failure_mode: [failure_mode/long-tail-data-scarcity]
 ---
 

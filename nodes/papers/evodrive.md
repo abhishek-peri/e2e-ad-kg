@@ -12,9 +12,9 @@ read_status: skimmed
 tags: [corl-2026, pareto-evolution, safety-critical-scenarios, llm-agents, adversarial-testing]
 summary: "Uses simulator-grounded self-improving LLM agents with Pareto multi-objective evolution to automatically discover adversarial yet physically realistic safety-critical driving scenarios."
 edges:
-  uses_technique: [technique/generative-adversarial-sim-rl]
+  uses_technique: [technique/generative-adversarial-sim-rl, technique/agentic-self-improvement-harness]
   addresses_failure_mode: [failure_mode/long-tail-data-scarcity]
-  documents_practice: [practice/closed-loop-eval-harness]
+  documents_practice: [practice/closed-loop-eval-harness, practice/agentic-closed-loop-flywheel]
 ---
 
 ## Core Idea

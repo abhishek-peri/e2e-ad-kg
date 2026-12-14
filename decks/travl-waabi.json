@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/travl-waabi",
+  "generated_from": "https://arxiv.org/html/2306.15713",
+  "slides": {
+    "title": {
+      "title": "Rethinking Closed-loop Training for Autonomous Driving (TRAVL)",
+      "subtitle": "Empirical laws of closed-loop scenario design plus trajectory-space Q-learning accelerated by counterfactual rollouts",
+      "guiding_question": "How should closed-loop training benchmarks be structured, and how can RL planners learn long-horizon driving efficiently without slow control-space trial and error?",
+      "authors": "Chris Zhang, Runsheng Guo, Wenyuan Zeng, Yuwen Xiong, Binbin Dai, Rui Hu, Mengye Ren, Raquel Urtasun (Waabi, U of Toronto, Waterloo, NYU)",
+      "venue": "ECCV 2022",
+      "date": "2023-06-27",
+      "visual_tags": ["Post-Training", "ECCV 2022", "Waabi", "Trajectory RL", "Counterfactual Rollouts"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop behavior cloning suffers from severe distribution shift in closed-loop deployment, while real-world closed-loop RL is unsafe and too slow to capture rare corner cases.",
+        "Simulation unlocks safe, scalable closed-loop training—yet the field lacked systematic understanding of how scenario design, diversity, and RL action space determine success."
+      ],
+      "prior_limitations": [
+        "Generic free-flow traffic simulations are mostly monotonous and starve RL policies of dense safety-critical interaction signals.",
+        "Existing closed-loop benchmarks (e.g., CARLA routes) emphasize geolocation/visual variety while reusing fixed actor policies with low behavioral diversity.",
+        "Standard model-free RL (PPO, A3C, Rainbow) in instantaneous control space (throttle/steer) lacks multi-step lookahead and takes prohibitively long to train."
+      ],
+      "key_difference": [
+        "Proves procedurally parameterized targeted interaction scenarios with behavioral variation beat free-flow training—even when tested on free-flow traffic.",
+        "Introduces TRAVL: off-policy Q-learning over ~10k Frenet trajectory candidates accelerated by cheap non-reactive counterfactual rollouts for short-term reward supervision."
+      ],
+      "figure": {
+        "path": "assets/decks/travl-waabi/fig_1.jpg",
+        "caption": "Fig. 1 — Procedural behavioral variations on targeted traffic interaction scenarios paired with TRAVL learning from both real closed-loop and imagined counterfactual experience."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Score ~10k map-conditioned Frenet trajectories with a decomposed BEV CNN Q-network trained via off-policy Bellman backups plus dense short-term counterfactual reward rollouts.",
+      "inputs": "BEV raster tensor R^{H x W x (2T'+M+2)} encoding HD map primitives, T' past frames of ego/actor bounding boxes, BEV coordinates, and ~10k sampled Frenet trajectories.",
+      "outputs": "Maximum-value trajectory plan tau* = argmax_{tau in T} Q_theta(s, tau) executed in receding-horizon MPC fashion.",
+      "modules": [
+        "ResNet BEV Backbone — downsamples rasterized HD map and actor motion history into a shared spatial-temporal feature map F in R^{(H/8)x(W/8)xC}.",
+        "Map-Based Frenet Trajectory Sampler — generates ~10k bicycle-model feasible lane-following and lane-changing trajectories (quartic longitudinal + quintic lateral splines).",
+        "Trajectory Feature Indexing — gathers F at each waypoint (x^t, y^t) along tau and concatenates kinematics (position, velocity, accel, heading, curvature).",
+        "Decomposed Cost-Predictive Header — two 3-layer MLPs predict short-term cost-to-come R_theta(s, tau) and long-term cost-to-go V_theta(s, tau), summed to Q_theta(s, tau).",
+        "Counterfactual Short-Horizon World Model — reuses replay transitions with non-reactive background actors to compute exact short-term rewards r' for arbitrary imagined trajectories tau'."
+      ],
+      "core_equation": "Q_theta(s, tau) = R_theta(s, tau) + V_theta(s, tau);  min E_D[(Q_theta - B_pi Q^k)^2 + alpha_k E_{tau'~mu}[(R_theta(s, tau') - r')^2]]",
+      "figure": {
+        "path": "assets/decks/travl-waabi/fig_2.jpg",
+        "caption": "Fig. 2 — TRAVL architecture: BEV backbone features indexed along candidate Frenet trajectories feed decomposed cost-to-come and cost-to-go MLPs to select the optimal plan."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Short-Term Counterfactual Supervision Without Compounding Error: Limits the simplified non-reactive actor world model strictly to supervising short-term R_theta(s, tau'), avoiding long-horizon model-rollout drift.",
+        "Provable Convergence (Lemma 1 & Theorem 3.1): Under a bounded reward and decaying counterfactual loss weight alpha_k, alternating evaluation and Q-learning updates converges to optimal Q*.",
+        "Procedural Targeted Benchmark & All-Pairs Testing: Composes 24 interaction types (3 ego intentions x 5 actor behaviors + placements) and holds out test parameters via combinatorial all-pairs sampling."
+      ],
+      "training_stages": [
+        "Scenario Generation: Sample Free-Flow (834 train / 274 test) and Targeted (783 train / 256 test) 15-second highway scenarios with IDM/MOBIL actors across diverse map topologies.",
+        "Off-Policy Closed-Loop RL (TRAVL): Collect real simulator transitions into a replay buffer while jointly minimizing Bellman TD error on Q_theta and dense counterfactual MSE on R_theta.",
+        "MPC Deployment: Sample ~10k feasible trajectories per step, select argmax Q_theta(s, tau), and execute only the initial segment before replanning."
+      ],
+      "losses": [
+        "Off-policy Bellman Q-learning loss over real closed-loop replay buffer transitions (s, tau, r, s') with progress, collision, and lane-following rewards.",
+        "Dense counterfactual reward loss weighted by alpha_k supervising R_theta(s, tau') over uniformly sampled alternative trajectories tau' in T."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Targeted Highway Closed-Loop Benchmark (24 Interaction Types, 256 All-Pairs Test Scenes)", "Free-Flow Highway Benchmark (274 Test Scenes)", "Map vs. Behavioral Diversity Ablation"],
+      "key_insights": [
+        "TRAVL dominates all control (C) and trajectory (T) baselines on Targeted scenarios: 0.865 Pass Rate, 0.026 Collision Rate, 0.82 s MinTTC, and 12.62 m MinDist (vs. IL+T 0.617 / 0.261 Col and RAINBOW3+T 0.814 / 0.048 Col).",
+        "Training on Targeted scenarios generalizes better to Free-Flow test (0.903 Pass / 0.089 Col) than training on Free-Flow itself (0.784 Pass / 0.198 Col), proving targeted interaction basis coverage beats passive traffic.",
+        "Behavioral variation drives safety far more than map variation: Beh-only hits 0.872 Pass / 0.022 Col vs. Map-only 0.738 / 0.070 Col; combining both maximizes safety margins (0.82 s MinTTC, 12.6 m MinDist)."
+      ],
+      "table": {
+        "caption": "Closed-Loop Benchmark, Targeted vs. Free-Flow Transfer & Diversity Ablation (Tables 1–3)",
+        "headers": ["Method / Setting", "Pass Rate ↑", "Col. Rate ↓", "Progress (m) ↑", "MinTTC (s) ↑", "MinDist (m) ↑"],
+        "rows": [
+          ["Imit. Learning (Control / Traj)", "0.545 / 0.617", "0.177 / 0.261", "240 / 286", "0.00 / 0.00", "2.82 / 1.49"],
+          ["PPO / A3C (Trajectory)", "0.273 / 0.362", "0.249 / 0.137", "200 / 135", "0.00 / 0.30", "1.73 / 6.14"],
+          ["RAINBOW3 (Control / Traj)", "0.435 / 0.814", "0.270 / 0.048", "234 / 224", "0.00 / 0.45", "1.38 / 9.70"],
+          ["TRAVL (Train Targeted -> Test Targeted)", "0.865", "0.026", "230", "0.82", "12.62"],
+          ["TRAVL (Train Free-Flow -> Test Free-Flow)", "0.784", "0.198", "229", "—", "—"],
+          ["TRAVL (Train Targeted -> Test Free-Flow)", "0.903", "0.089", "172", "—", "—"],
+          ["TRAVL (Map Var. / Beh. Var. Only)", "0.738 / 0.872", "0.070 / 0.022", "230 / 228", "0.53 / 0.60", "8.97 / 9.82"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/travl-waabi/fig_3.jpg",
+        "caption": "Fig. 3 — Free-flow highway traffic (top) vs. procedurally parameterized targeted interaction scenarios (bottom) designed to cover core driving capabilities."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Establishes enduring laws for AV closed-loop training: trajectory-space planning beats control-space RL, targeted interaction scenarios beat free-flow logs, and behavioral diversity outweighs map diversity.",
+        "Clean theoretical + practical synthesis: short-term non-reactive counterfactual rollouts yield dense, variance-reducing supervision with a convergence proof to Q*.",
+        "All-pairs combinatorial test splitting prevents train/test scenario leakage across high-dimensional parameter spaces."
+      ],
+      "limitations": [
+        "Evaluated in a highway bounding-box simulator with IDM/MOBIL actors rather than full urban intersections or raw camera/LiDAR sensor simulation.",
+        "Relies on an HD map and Frenet spline sampler, which constrains maneuvers to lane-referenced kinematics.",
+        "Non-reactive counterfactual rollouts only supervise short-term cost-to-come R_theta and do not model multi-agent mutual negotiation over long horizons."
+      ],
+      "engineering_verdict": "Foundational blueprint for Waabi-style simulation-first RL: invest engineering effort in behaviorally diverse targeted scenario generators and trajectory-space value scoring rather than raw free-flow mileage.",
+      "discussion_question": "How does TRAVL's short-term non-reactive counterfactual reward supervision extend to dense urban unprotected turns where surrounding agents actively negotiate with ego intent?"
+    }
+  }
+}

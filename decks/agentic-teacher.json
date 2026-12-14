@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/agentic-teacher",
+  "generated_from": "https://arxiv.org/html/2611.17394",
+  "slides": {
+    "title": {
+      "title": "Agentic-Teacher: An Agentic Data Engine for Failure-Driven VLA Post-Training",
+      "subtitle": "Replacing human DAgger teleoperation with VLM-synthesized closed-loop code repairs and distribution-aligned trajectory curation",
+      "guiding_question": "How can VLM agents automatically turn failed VLA rollouts into high-quality corrective demonstrations that actually improve a standalone VLA without human teleoperation?",
+      "authors": "Gongyue Teng, Yuqing Xie, Yixian Zhang, Feng Gao, Shu'ang Yu, Wenhao Tang, Jiaji Rao, Sukai Wang, Guanghui Ren, Ya Zhang, Maoqing Yao, Yu Wang, Chao Yu, Xinlei Chen (Tsinghua, Striding AI, Shanghai AI Lab, AGIBot)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-12",
+      "visual_tags": ["Agentic Data Engine", "VLA Post-Training", "Code-Policy Repair", "Flow-Matching Filter"]
+    },
+    "motivation": {
+      "why_important": [
+        "Pretrained VLAs accumulate compounding closed-loop deployment errors, yet scaling interactive human recovery demos (HG-DAgger / ThriftyDAgger) is slow and costly.",
+        "Offline agentic distillation yields a standalone VLA with zero test-time VLM or tool overhead—directly mirroring the post-training data-engine challenge in autonomous driving."
+      ],
+      "prior_limitations": [
+        "Rejection-sampling fine-tuning (RFT) and sparse-reward RL (PPO) stall on hard or 0%-success cold-start tasks (PPO gets 0 successes in 400 attempts on RoboCasa).",
+        "Replacing full VLA rollouts with code-policy demos introduces large distribution shift and degrades LIBERO-10 accuracy (79.4% down to 76.0%).",
+        "Fine-tuning directly on successful raw code-policy rollouts yields 0.0% VLA success due to narrow deterministic paths, command pauses, and motion-style mismatch."
+      ],
+      "key_difference": [
+        "VLM agent diagnoses failed rollouts, rewinds to recoverable intervention states, clusters failure modes, and writes reusable closed-loop repair code only for the failing stage.",
+        "Three-step trajectory adaptation (temporally correlated action noise, idle-frame removal, base-VLA flow-matching loss filtering) bridges programmatic repairs to neural VLA SFT."
+      ],
+      "figure": {
+        "path": "assets/decks/agentic-teacher/fig_2.jpg",
+        "caption": "Fig. 2 — Real-world tabletop tidying repair: base VLA misses the object; starting from a rewound intervention state, the code policy realigns, grasps, and finishes the task."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Agentic-Teacher uses a VLM agent to localize VLA failure states, synthesize verified closed-loop code-policy repairs, and curate noisy, pause-free, distribution-compatible trajectories to fine-tune a standalone VLA.",
+      "inputs": "Frozen base VLA checkpoint (pi_0), task description, multi-view rollout videos and action traces, perception/control APIs (SAM3, pyroki, Graspnet), and a reusable skill library.",
+      "outputs": "Fine-tuned standalone VLA checkpoint (pi_0) requiring zero VLM agent or external tool calls at deployment.",
+      "modules": [
+        "Failure Diagnosis & Localization — VLM agent inspects failed rollouts against successful references, rewinds from the causal error frame to a recoverable intervention state, and clusters failure modes.",
+        "Iterative Code-Policy Synthesizer — Retrieves primitives from a growing skill library (CaP-X / ASPIRE), writes closed-loop Python repairs, and debugs via execution feedback.",
+        "Action Noise Collector — Re-runs verified closed-loop code policies with temporally correlated arm-action noise so repairs demonstrate recovery from off-trajectory perturbations.",
+        "Idle-Frame & Flow-Matching Curator — Strips stationary pauses (preserving gripper changes) and discards extreme outlier trajectories using frozen base-VLA flow-matching velocity loss.",
+        "Standalone VLA Trainer — Stitches VLA prefixes with curated repairs (truncating chunks at seam boundaries), mixes with successful VLA rollouts, and runs flow-matching SFT."
+      ],
+      "core_equation": "s_base(tau) = (1/K) sum_k E_{u,eps}[ (1 / H*d_a) || v_{theta_base}(A_{k,u}, u, c_k) - (eps - A_k) ||_F^2 ],  K=4, H=50",
+      "figure": {
+        "path": "assets/decks/agentic-teacher/fig_1.jpg",
+        "caption": "Fig. 1 — Agentic-Teacher 3-stage pipeline: failure localization & clustering, iterative code-policy repair, and 3-step trajectory curation for standalone VLA SFT."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Local Failure-State Takeover: Reusing the valid base-VLA prefix restricts code synthesis to the failing sub-stage and avoids full-trajectory distribution shift (87.8% vs. 76.0% on LIBERO-10).",
+        "Temporally Correlated Noise Injection: Deterministic code policies collapse to narrow manifolds (0% VLA SR); perturbing arm actions forces the closed-loop repair to demonstrate corrective feedback (jumps SR to 81.0%).",
+        "Idle-Frame Thresholding: Removes frames below 1 mm translation, 3 mrad rotation, and 0.1 mm finger motion unless gripper command changes, preventing VLA stalling and unbiased flow-loss scoring.",
+        "Flow-Matching Loss Filtering: Evaluates 4 temporal bin midpoints over 32 Monte Carlo (u, eps) samples under frozen pi_0 to drop extreme kinematic detours (pushes ablation SR from 89.0% to 95.0%)."
+      ],
+      "training_stages": [
+        "Stage 1 (Rollout & Diagnosis): Roll out base pi_0 (using GPT-5.6 Sol as VLM agent), separate successes as references, localize intervention states, and cluster recurring failure modes.",
+        "Stage 2 (Repair & Parallel Collection): Iteratively debug code repair per mode on a small subset, validate across remaining intervention states, and archive reusable skills.",
+        "Stage 3 (Curated SFT): Apply noise injection, idle-frame removal, and flow-matching filtering; mix curated repairs with base successes and fine-tune pi_0 (2,000 steps in real world; 4,000 in ablations)."
+      ],
+      "losses": [
+        "Standard pi_0 flow-matching action-chunk SFT loss on curated (prefix + repair) trajectories and successful base-VLA rollouts.",
+        "Action chunks are truncated at the prefix-to-repair stitch point and episode ends to prevent supervising discontinuous velocity transitions."
+      ],
+      "figure": {
+        "path": "assets/decks/agentic-teacher/fig_3.jpg",
+        "caption": "Fig. 3 — Curation reshapes raw code trajectories to match base-VLA action magnitudes, removes near-zero idle transitions, and lowers mean flow-matching loss from 0.689 to 0.580."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["LIBERO-10 (50 rollouts/task)", "MetaWorld-10 (50 rollouts/task)", "RoboCasa (3 cold-start kitchen tasks)", "Real-World Franka Arm (3 long-horizon tasks, 20 trials)"],
+      "key_insights": [
+        "Lifts pi_0 SR by +8.4 pp on LIBERO-10 (79.4% -> 87.8%, +54 pp on two-moka-stove), +10.2 pp on MetaWorld-10 (80.4% -> 90.6%), and +30.0 pp on 0%-start RoboCasa (where RFT stays at 0%).",
+        "On zero-success RoboCasa tasks with a 400-attempt budget, Agentic-Teacher collects an average of 139 successful trajectories/task while sparse-reward PPO (RLinf-VLA) finds 0.",
+        "In the real world (Franka + 2x RealSense), ~15 curated trajectories/task lift corn roasting 30% -> 100%, tabletop tidying 50% -> 100%, and water pouring 10% -> 90%."
+      ],
+      "table": {
+        "caption": "Data Curation Pipeline Ablation on LIBERO-10 & LIBERO-Object (Table III, 120 raw repair trajectories)",
+        "headers": ["Action Noise", "Idle Removal", "FM Loss Filter", "Trajectories", "Frames", "VLA SR (%) ↑"],
+        "rows": [
+          ["No", "No", "No", "120", "33,787", "0.0"],
+          ["Yes", "No", "No", "120", "32,443", "81.0"],
+          ["No", "Yes", "Yes", "110", "28,593", "0.0"],
+          ["Yes", "No", "Yes", "110", "29,611", "64.0"],
+          ["Yes", "Yes", "No", "120", "31,243", "89.0"],
+          ["Yes", "Yes", "Yes (Full)", "110", "28,547", "95.0"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/agentic-teacher/fig_4.jpg",
+        "caption": "Fig. 5 — Real-world failed base-VLA rollouts (top) vs. Agentic-Teacher repairs (bottom) and post-training success gains (90%–100% across all three tasks)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Uncovers a critical general engineering principle for VLA post-training: raw programmatic/agentic trajectories yield 0% SFT success unless adapted via perturbation noise, pause stripping, and base-model flow-loss filtering.",
+        "Eliminates the cold-start exploration wall of sparse-reward RL while producing a fast standalone VLA with zero test-time agent overhead.",
+        "Eliminates targeted failure modes (e.g., two-moka-stove handle misalignment 22% -> 0%, approach obstruction 12% -> 0%) with ~15 real-world corrective demos."
+      ],
+      "limitations": [
+        "Evaluated on robotic manipulation rather than autonomous driving; driving adaptation requires simulator resets or counterfactual worlds because real road scenes are non-reversible.",
+        "Repair scope is bounded by available perception/control APIs, struggling on rich contact-force or deformable tasks lacking primitives.",
+        "Shared multi-task SFT caused mild negative transfer on two already-strong LIBERO-10 tasks (book-caddy -8 pp, mug-microwave -22 pp)."
+      ],
+      "engineering_verdict": "Must-read data-engine pattern for driving VLA teams: when distilling offline agent/planner recoveries into flow-matching or diffusion VLAs, perturbation-augmented collection and base-loss filtering are non-negotiable.",
+      "discussion_question": "In autonomous driving, can a 3DGS/world-model simulator provide the reversible intervention states needed to run an Agentic-Teacher loop over real fleet disengagements?"
+    }
+  }
+}

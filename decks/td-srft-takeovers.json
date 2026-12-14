@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/td-srft-takeovers",
+  "generated_from": "https://arxiv.org/html/2612.17955",
+  "slides": {
+    "title": {
+      "title": "Learning from Expert Takeovers: Adaptive Single-Stage Post-Training (TD-SRFT)",
+      "subtitle": "Unifying expert-anchored SFT and pseudo-simulation GRPO via Competence-Aware Optimization & Data Adaptation (CODA) for closed-loop driving",
+      "guiding_question": "How can we turn sparse, policy-conditioned expert takeovers into an efficient single-stage post-training loop that avoids two-stage SFT-to-RL fragility?",
+      "authors": "Deqing Liu, Yinfeng Gao, Xueyi Liu, Yiqing Zhang, Xun Yang, Wenxin Wen, Zichong Gu, Dong Pan, Ningyu Che, Jie Ling, Qiankun Yu, Qichao Zhang, Dongbin Zhao (CASIA, UCAS, Zaofu Intelligent Tech.)",
+      "venue": "arXiv 2026",
+      "date": "2026-12-11",
+      "visual_tags": ["Expert Takeovers", "Single-Stage SFT+RL", "CODA", "Bench2Drive VLA SOTA"]
+    },
+    "motivation": {
+      "why_important": [
+        "Closed-loop distribution shift drives imitation policies into unseen safety-critical failure states rarely covered in static expert logs.",
+        "Expert takeovers capture exact policy-induced failures and safe recovery trajectories without risky unconstrained trial-and-error."
+      ],
+      "prior_limitations": [
+        "Preference learning (DPO/TakeAD) and supervised-only correction learn from fixed pairs without exploring alternative recovery maneuvers.",
+        "Sequential two-stage SFT -> RL pipelines are compute-heavy and highly sensitive to SFT checkpoint selection (RL deltas vary from -0.09 to +0.86 DS non-monotonically across SFT epochs).",
+        "Indiscriminate RL on hard takeover states produces noisy advantages when all sampled rollouts fail or look identical, while uniform sampling wastes compute on already-mastered scenarios."
+      ],
+      "key_difference": [
+        "Combines expert-anchored SFT and pseudo-simulation GRPO in ONE unified stage regulated by CODA (sample-level RL gating + scenario-level competence adaptive sampling).",
+        "Repeats policy-conditioned takeover collection + TD-SRFT across rounds, forming an automated curriculum over each policy's remaining failures."
+      ],
+      "figure": {
+        "path": "assets/decks/td-srft-takeovers/fig_1.jpg",
+        "caption": "Fig. 1 — Comparison of takeover post-training paradigms: DPO/SFT-only lack exploration, sequential SFT->RL is costly and checkpoint-sensitive, whereas TD-SRFT unifies both adaptively in one stage."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Collect 5-second PDM-Lite expert recoveries on policy-specific safety triggers, then jointly optimize SFT and pseudo-sim GRPO in one stage using CODA's sample-level RL gate and scenario-level adaptive sampler.",
+      "inputs": "Pretrained VA (TFv5) or VLA (SimLingo) policy, sensor/navigation inputs x_i, and round-r expert takeover buffer D_take with recovery trajectory tau^E, trigger q_i, and optional VLA rationale l^E.",
+      "outputs": "Iteratively refined closed-loop policy theta^{(r+1)} outputting trajectories (plus language rationales for VLA) without altering base model architecture.",
+      "modules": [
+        "Multi-Policy Takeover Collector — runs policy in CARLA alongside privileged safety triggers (collision risk, stall/over-braking, unsafe following, lane-change risk, obstacle detour) to trigger 5s PDM-Lite recoveries.",
+        "Expert-Anchored SFT Branch — continuously trains SmoothL1 trajectory loss (+ VLA language NLL) on every sample as a stable behavioral anchor.",
+        "Pseudo-Sim GRPO Explorer — samples K=8 candidates, rolls ego via a fast vector-space bicycle model against logged agents, scores collision/displacement/language rewards, and applies KL-regularized GRPO.",
+        "CODA Controller — gates off uninformative RL samples (low reward/trajectory spread or expert-unreachable rollouts) and dynamically upsamples underperforming semantic scenario groups via a diagnostic probe."
+      ],
+      "core_equation": "L_TD-SRFT = (1/|B|) sum_i L_SFT^i + lambda_RL * [sum_i g_i L_RL^i / max(1, sum_i g_i n_i)],   g_i = 1[sigma_i>d_R] 1[D_i>d_D] 1[d_i^tau<d_tau] 1[s_i^max>=d_L]",
+      "figure": {
+        "path": "assets/decks/td-srft-takeovers/fig_2.jpg",
+        "caption": "Fig. 2 — TD-SRFT architecture: multi-policy takeover mining feeds single-stage joint SFT + pseudo-sim GRPO regulated by CODA's RL gate and scenario-level competence sampler."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "High-Signal Takeover Density: 1 round collects only 52,716 frames (4.7% of pre-training data), yet 70.0% fall in the policy's top-3 failure categories (vs 31.7% in pre-training) and takeover assistance cuts failed routes by 73% (SimLingo) / 66% (TFv5).",
+        "4-Condition Sample-Level RL Gate (g_i): turns off RL (leaving SFT active) if reward std <= 0.05, pairwise trajectory diversity <= 0.5m, best-of-K ADE to expert >= 3.0m, or VLA semantic similarity < 0.5.",
+        "Scenario-Level Adaptive Sampling: evaluates a stratified probe set every U=500 steps in the pseudo-simulator and smoothly adjusts scenario-group probabilities via tanh of normalized competence gaps.",
+        "Iterative Failure Curriculum: redeploying the updated policy in rounds 1->4 automatically mines harder residual failures (SimLingo DS: 86.06 -> 89.94 -> 90.80 -> 91.21 -> 91.41)."
+      ],
+      "training_stages": [
+        "Base Model: unmodified pretrained VLA (SimLingo) or VA (TFv5) checkpoint.",
+        "Iterative Post-Training Rounds (r = 1..4): collect policy-specific 5s takeover recoveries -> single-stage TD-SRFT with CODA (K=8 rollouts, probe update every 500 steps) -> redeploy."
+      ],
+      "losses": [
+        "Expert-Anchored SFT: lambda_tau * SmoothL1(tau_hat, tau^E) + I_VLA * lambda_l * NLL(l^E | x).",
+        "Gated KL-GRPO: g_i * sum_k [-rho_{i,k} A_{i,k} + beta * D_KL(pi_theta || pi_ref)] with composite reward w_col*r_col + w_disp*r_disp + I_VLA*w_lang*r_lang."
+      ],
+      "figure": {
+        "path": "assets/decks/td-srft-takeovers/fig_4.jpg",
+        "caption": "Fig. 3 — Policy-conditioned failures on the same route: TFv5 collides during lane change while SimLingo rear-ends after merging, eliciting tailored expert takeover corrections."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive (220 Closed-Loop Routes, 44 Scenarios)", "Longest6 v2 (36 Long-Horizon ~2 km Routes)"],
+      "key_insights": [
+        "Sets new VLA SOTA on Bench2Drive: SimLingo + TD-SRFT reaches 91.41 DS, 77.78% SR, and 74.62% Mean Ability (up from 86.06 DS / 68.52% SR), and boosts VA backbone TFv5 by +5.97 DS (79.04 -> 85.01).",
+        "Transfers to long-horizon driving on Longest6 v2: SimLingo + TD-SRFT raises DS from 29 to 36 and Route Completion from 65% to 76%.",
+        "Single-stage CODA beats sequential SFT->RL by +0.96 DS while using 15.1% fewer H20 GPU-hours (146.93 vs 173.07); ablating CODA confirms RL gate (+1.59 DS) and adaptive sampling (+1.14 DS) combine for +2.40 DS / +3.70% SR."
+      ],
+      "table": {
+        "caption": "Bench2Drive SOTA Comparison, Longest6 v2 Transfer & CODA Ablation (Tables 1, 2 & 3)",
+        "headers": ["Method / Variant", "Type", "Bench2Drive DS ↑", "Bench2Drive SR ↑", "Mean Ability ↑"],
+        "rows": [
+          ["DiffusionDrive", "VA", "77.68", "52.72%", "54.38%"],
+          ["TFv5 (Base)", "VA", "79.04", "67.58%", "62.60%"],
+          ["TFv5 + TD-SRFT (Ours)", "VA", "85.01 (+5.97)", "68.98%", "66.15%"],
+          ["AutoMoT", "VLA", "89.42", "74.09%", "-"],
+          ["SimLingo (Base)", "VLA", "86.06", "68.52%", "-"],
+          ["SimLingo + Joint SFT+RL (w/o CODA, R1)", "VLA", "87.54", "71.30%", "-"],
+          ["SimLingo + TD-SRFT (Full CODA, R1)", "VLA", "89.94 (+3.88)", "75.00%", "-"],
+          ["SimLingo + TD-SRFT (4 Rounds, Ours)", "VLA", "91.41 (SOTA)", "77.78%", "74.62%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/td-srft-takeovers/fig_3.jpg",
+        "caption": "Fig. 2 (right) — Takeover safety criticality: enabling takeover assistance cuts failed routes by 73% (SimLingo) and 66% (TFv5), confirming mined frames isolate true closed-loop failures."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Architecture-agnostic post-training recipe working identically across both VLA (SimLingo) and pure VA (TFv5) driving stacks.",
+        "Eliminates costly and brittle SFT-checkpoint selection before RL, achieving higher DS in 15.1% less compute via CODA's sample-level RL gate and scenario-level probe.",
+        "Highly data-efficient flywheel: just 4.7% of pre-training frame volume in round 1 delivers +3.88 DS, with monotonic multi-round gains up to 91.41 DS."
+      ],
+      "limitations": [
+        "Takeover collection relies on a privileged rule-based PDM-Lite expert inside CARLA rather than real human safety drivers or learned critics.",
+        "The fast vector-space pseudo-simulator replays surrounding traffic non-reactively, which can bias RL reward estimates for aggressive interactive maneuvers.",
+        "Multi-round gains exhibit diminishing returns after round 3 (+0.20 DS in round 4 with slight SR dip from 78.70% to 77.78%)."
+      ],
+      "engineering_verdict": "Production-ready blueprint for fleet takeover flywheels: pair failure-triggered disengagements with single-stage SFT+GRPO and competence gating so RL only fires when rollouts are informative and reachable.",
+      "discussion_question": "How should CODA's sample-level RL gate and pseudo-simulator be adapted when replacing CARLA's PDM-Lite expert with noisy real-world fleet human disengagements?"
+    }
+  }
+}

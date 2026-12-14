@@ -1,0 +1,103 @@
+{
+  "node_id": "paper/llm-attacker",
+  "generated_from": "https://arxiv.org/html/2501.15850",
+  "slides": {
+    "title": {
+      "title": "LLM-attacker: Closed-Loop Adversarial Scenario Generation for Autonomous Driving with LLMs",
+      "subtitle": "Multi-agent LLM code evolution for optimal attacker selection coupled with closed-loop RL adversarial training",
+      "guiding_question": "How can collaborative LLM agents automatically identify optimal multi-vehicle attackers and continuously harden an end-to-end RL driving policy at low compute cost?",
+      "authors": "Yuewen Mei, Tong Nie, Jian Sun, Ye Tian (Tongji University, Hong Kong Polytechnic University)",
+      "venue": "IEEE T-ITS 2025",
+      "date": "2025-01-27",
+      "visual_tags": ["Post-Training", "IEEE T-ITS 2025", "LLM Agents", "Adversarial RL", "MetaDrive & WOMD"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safety-critical accidents are vanishingly rare in naturalistic logs, making adversarial scenario synthesis vital for testing and hardening ADS policies.",
+        "Turning real traffic logs into realistic behavioral attacks requires both selecting the right background attackers and closing the loop into policy training."
+      ],
+      "prior_limitations": [
+        "Manual rules or hand-crafted heuristics (Min TTC, Kinetic Field) struggle to select effective attackers amid nonlinear, multi-vehicle interactions.",
+        "Existing adversarial frameworks focus mainly on single, fixed attackers during offline testing rather than adaptive multi-attacker training.",
+        "Diffusion and VAE-based scenario generators incur heavy computational costs that block tight integration inside online RL training loops."
+      ],
+      "key_difference": [
+        "Coordinates three LLM agents (Initialization, Reflection, Modification) to evolve an executable attacker-identification function offline using simulator feedback.",
+        "Pairs the evolved fast identifier with DenseTNT Bayesian trajectory optimization in a closed-loop RL adversarial training cycle."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Evolve an executable multi-attacker selection function via a 3-agent LLM loop, then optimize multi-attacker DenseTNT trajectories iteratively against an evolving RL driving policy.",
+      "inputs": "Real-world WOMD traffic scenes X = (road geometry W, ego trajectory history, M background vehicle histories) and current ADS policy pi.",
+      "outputs": "Evolved attacker identification code F_Z(M), realistic N-attacker safety-critical scenarios, and an adversarially hardened TD3 driving policy.",
+      "modules": [
+        "Initialization Agent — uses 3-step Chain-of-Thought prompting (factors, temporal evolution, normalization/weights) to draft initial attacker-scoring Python code F_0.",
+        "Reflection Agent — analyzes current code F_{i-1}, attack success rate E_{i-1}, and past function/score memory to prescribe targeted improvements.",
+        "Modification Agent — rewrites executable code F_{i+1} with Best-of-N sampling (Q=11) and Local Optimization (weight tuning before structural edits).",
+        "Multi-Attacker Trajectory Optimizer — factorizes collision probability across N attackers using DenseTNT probabilistic forecasts and ego rollouts.",
+        "Closed-Loop Adversarial RL Trainer — dynamically recomputes adversarial trajectories as the TD3 ego policy updates on normal + adversarial WOMD scenes."
+      ],
+      "core_equation": "max_{Y^adv} prod_{i=1}^N P(Y_i^adv | X) * P(Y^ego | X) * P(C | Y^ego, Y_i^adv)  with  N <- F_Z(M)",
+      "figure": {
+        "path": "assets/decks/llm-attacker/fig_1.jpg",
+        "caption": "Fig. 1 — LLM-attacker pipeline: normal multi-vehicle traffic -> LLM-based Adversarial Vehicle Identifier -> closed-loop adversarial trajectory generation and ADS training."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Offline Code Evolution Avoids Per-Step LLM Latency: Local LLaMA-3.1-8B evolves a fast scoring function once (4.42 h avg across 3 runs, >=83% attack success), cutting runtime to 0.263 s/scene.",
+        "Best-of-N + Local Optimization Stabilization: Evaluates Q=11 candidates per iteration; once success exceeds threshold, restricts early Q/2 edits to weight tweaks before allowing structural rewrites.",
+        "Co-Evolving Ego-Attacker Minimax Loop: Ego trajectories are drawn from the live TD3 replay buffer D, so DenseTNT-scored attacker trajectories adapt as the ego policy improves."
+      ],
+      "training_stages": [
+        "Stage 1 (Agentic Identifier Evolution): Run Z=8 iterations of Init -> Sim -> Reflect -> Modify (Q=11 candidates) with LLaMA-3.1-8B on MetaDrive WOMD scenes.",
+        "Stage 2 (Closed-Loop Adversarial RL Post-Training): Train TD3 ego policy (2D LiDAR + ego state + nav -> steer/throttle/brake) on 385 WOMD replay scenes + live LLM-I or LLM-II adversarial scenes."
+      ],
+      "losses": [
+        "Minimax adversarial RL objective: max_pi min_{f^adv} J(pi, f^adv) balancing route completion and safety status.",
+        "Probabilistic collision likelihood maximization over DenseTNT motion priors to preserve naturalistic acceleration and low jerk."
+      ],
+      "figure": {
+        "path": "assets/decks/llm-attacker/fig_2.jpg",
+        "caption": "Fig. 2 — Multi-agent architecture of the LLM-based Adversarial Vehicle Identifier coordinating Initialization, Simulation, Reflection (with Memory), and Modification."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["485 Waymo Open Motion Dataset (WOMD) Scenarios in MetaDrive (385 Train / 100 Test)", "Log Ego & Pretrained TD3 RL Ego Attack Suites (1–5 Attackers)", "Behavioral Realism (Accel KL & Abnormal Jerk)"],
+      "key_insights": [
+        "With 2 attackers, LLM-attacker hits 90.42% attack success on Log ego and 50.83% on RL ego (vs. 83.13%/44.58% Kinetic Field, 76.25%/45.42% Min TTC) while achieving the lowest abnormal jerk (1.836%).",
+        "Two attackers hit the sweet spot: jumping 1 -> 2 attackers boosts Log success +26.88pp (63.54% -> 90.42%) at 0.263 s/scene, whereas 3–5 attackers plateau at 54.79% on RL while doubling compute.",
+        "Closed-loop TD3 training with LLM-II cuts crash rates roughly in half vs. Replay across all test suites (Normal: 8.81% vs. 22.61%; 1-Atk: 18.00% vs. 40.25%; 2-Atk: 23.79% vs. 45.07%)."
+      ],
+      "table": {
+        "caption": "Adversarial Attack Identification (2 Attackers) & Closed-Loop TD3 Training Results (Tables I–III)",
+        "headers": ["Method / Train Set", "2-Atk Success (Log / RL) ↑", "Realism (KL / Jerk) ↓", "Test Crash (Norm / 1A / 2A) ↓", "Route Comp. (Norm / 2A) ↑"],
+        "rows": [
+          ["Random / Replay", "38.96% / 26.88%", "0.0523 / 3.155%", "22.61% / 40.25% / 45.07%", "74.48% / 65.80%"],
+          ["Min TTC", "76.25% / 45.42%", "0.0134 / 1.961%", "—", "—"],
+          ["Kinetic Field / Kinetic-II", "83.13% / 44.58%", "0.0075 / 1.864%", "19.50% / 31.10% / 37.36%", "61.93% / 53.82%"],
+          ["LLM-attacker / LLM-I", "63.54% / 45.00% (1A)", "0.0112 / 1.836%", "13.28% / 22.78% / 29.87%", "78.61% / 72.82%"],
+          ["LLM-attacker / LLM-II", "90.42% / 50.83% (2A)", "0.0112 / 1.836%", "8.81% / 18.00% / 23.79%", "75.37% / 70.92%"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/llm-attacker/fig_4.jpg",
+        "caption": "Fig. 5 — Unprotected left-turn case: unlike Min TTC and Kinetic Field, LLM-attacker selects the oncoming opposite-lane vehicle to induce a realistic safety-critical conflict."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Decouples slow LLM reasoning (offline code evolution) from fast closed-loop training (0.263 s/scene DenseTNT trajectory scoring), making online adversarial RL practical.",
+        "Demonstrates clean multi-attacker scaling and cuts downstream RL collision rates roughly in half on both normal and adversarial held-out WOMD scenes.",
+        "Preserves naturalistic motion realism (lowest abnormal jerk 1.836%, low acceleration KL 0.0112) by sampling from a pre-trained traffic forecaster."
+      ],
+      "limitations": [
+        "Bayesian factorization assumes conditional independence among multiple attackers' future trajectories, ignoring coordinated multi-attacker game play.",
+        "Stronger dual-attacker pressure (LLM-II) induces slightly lower route completion than LLM-I (75.37% vs. 78.61% normal) due to conservative behavior.",
+        "Evaluates only a 2D-LiDAR TD3 policy in MetaDrive without explicit traffic-rule constraints or camera-based E2E planners."
+      ],
+      "engineering_verdict": "High-leverage pattern for closed-loop AV training harnesses: use agentic LLM reflection offline to synthesize fast, auditable scenario-selection code rather than paying per-frame LLM inference overhead.",
+      "discussion_question": "How should an adversarial curriculum dynamically schedule single- vs. dual-attacker pressure so an E2E driving policy halves collisions without becoming overly timid in dense traffic?"
+    }
+  }
+}

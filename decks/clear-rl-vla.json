@@ -1,0 +1,103 @@
+{
+  "node_id": "paper/clear-rl-vla",
+  "generated_from": "https://arxiv.org/html/2607.02841",
+  "slides": {
+    "title": {
+      "title": "CLEAR: Closed-Loop Reinforcement Learning at Scale for End-to-End Autonomous Driving",
+      "subtitle": "Scaling VLA closed-loop PPO to 100M samples via residual waypoint policies and a heterogeneous 64-CARLA / 8-H100 compute pipeline",
+      "guiding_question": "How can we scale closed-loop RL post-training for non-privileged Vision-Language-Action driving models to 100M samples without destroying pretrained priors or crashing GPU simulators?",
+      "authors": "Yunxiao Shi, Hong Cai, Mohammad Ghavamzadeh, Fatih Porikli (Qualcomm AI Research)",
+      "venue": "arXiv 2026",
+      "date": "2026-07-03",
+      "visual_tags": ["Closed-Loop RL", "Residual Waypoints", "Heterogeneous Infra", "VLA Post-Training"]
+    },
+    "motivation": {
+      "why_important": [
+        "Open-loop imitation-trained VLAs suffer severe covariate shift in closed-loop execution—scoring 0.00% route success on long, interactive CARLA Longest6 v2 routes.",
+        "Non-privileged vision-based VLAs must learn closed-loop robustness directly from raw camera inputs rather than relying on ground-truth 3D boxes or HD maps."
+      ],
+      "prior_limitations": [
+        "Existing E2E VLA policies (SimLingo, EMMA, ORION) rely on open-loop L2/L1 imitation or open-loop RL, leaving a massive closed-loop gap.",
+        "Directly training a low-level control RL head discards pretrained waypoint priors and drops Longest6 v2 DS by 5.98 points (33.91 vs. 39.89).",
+        "Co-locating CARLA (~6 GB VRAM/instance, crash-prone Unreal Engine stack) with memory-heavy VLAs on H100s causes severe resource contention and caps PPO scaling."
+      ],
+      "key_difference": [
+        "Learns a bounded residual waypoint policy (lateral offsets at 4 longitudinal anchors + target speed delta) around frozen pretrained InternVL3-1B waypoint priors.",
+        "Decouples 64 parallel CARLA simulator servers on 32 older Tesla V100 GPUs (stable driver <= 535) from the 8x H100 VLA learner over autossh tunnels to scale DD-PPO to 100M samples."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "CLEAR pretrains a SimLingo-style InternVL3-1B VLA via imitation learning, then scales closed-loop DD-PPO to 100M samples by learning residual waypoint corrections across a heterogeneous V100-simulator / H100-learner cluster.",
+      "inputs": "Front camera image tiles (N=1), ego speed, target GPS/navigation commands, and language prompt fed into frozen InternVL3-1B (InternViT-300M-448px + Qwen2.5-0.5B).",
+      "outputs": "Clipped residual-corrected waypoint command [(x^1, y_t^1), ..., (x^4, y_t^4), v_t^cmd] converted by a deterministic controller into steering and merged throttle/brake.",
+      "modules": [
+        "Open-Loop VLA Prior — InternVL3-1B pretrained on 3.1M frames (4 fps) with path/speed action queries and smooth L1 + VQA supervision.",
+        "Anchor Interpolation Extractor — Interpolates base lateral offsets at m=4 fixed longitudinal anchors and base target speed from pretrained waypoints.",
+        "Residual Waypoint RL Policy — Lightweight MLP conditioned on frozen VLA driving features h_t and base plan u_hat_wp samples bounded residuals [Delta y_1..m, Delta v].",
+        "Controller-in-Environment Wrapper — Deterministic controller maps final waypoints to low-level CARLA controls as part of environment transitions (no gradients through controller).",
+        "Heterogeneous Distributed Pipeline — 64 CARLA servers (2 per V100 across 32x V100 32GB GPUs) linked via autossh tunnels to 8x H100 DD-PPO learners."
+      ],
+      "core_equation": "y_t^i = Gamma(y_hat_t^i + Delta y_t^i),   v_t^cmd = Gamma(v_hat_t + Delta v_t),   r_t = RC_t * prod(p_t) - P",
+      "figure": {
+        "path": "assets/decks/clear-rl-vla/fig_1.jpg",
+        "caption": "Fig. 1 — CLEAR heterogeneous closed-loop RL pipeline: 64 parallel CARLA servers on standalone hosts feed DD-PPO residual-waypoint updates for the VLA learner on H100 GPUs."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Preserving Pretrained Knowledge: Freezing InternVL3-1B and outputting residual corrections in waypoint space keeps exploration near valid driving geometry while avoiding catastrophic forgetting.",
+        "Hardware-Matched Heterogeneous Scaling: Running Unreal Engine / CARLA on older V100 nodes with driver <= 535 eliminates container crashes and H100 VRAM contention, enabling 16,384 batch / 4,096 mini-batch PPO.",
+        "Scale Drives Convergence: At 10M samples / 256 mini-batch, PPO fails to converge (12.72 DS, 0% SR); scaling to 40M (25.31 DS, 13.89% SR) and 100M samples (39.89 DS, 25.00% SR) unlocks strong closed-loop planning.",
+        "Zero-Shot Real-World Transfer: Closed-loop RL trajectories trained purely in CARLA transfer zero-shot to nuScenes validation with 0.49 m avg L2 (beating nuScenes-trained UniAD, VAD, ORION, and Senna)."
+      ],
+      "training_stages": [
+        "Stage 1 (Open-Loop VLA Pretraining): InternVL3-1B (LoRA on LLM) trained on 3.1M samples (4 fps) for 14 epochs on 8x H100 (batch 96, AdamW lr=3e-5, cosine schedule).",
+        "Stage 2 (Closed-Loop DD-PPO Finetuning): Freeze vision encoder + LLM and disable autoregressive language output; train residual waypoint MLP across 64 CARLA instances (32x V100) and 8x H100 for 100M samples (~6 days)."
+      ],
+      "losses": [
+        "Stage 1: Smooth L1 loss on predicted path and speed waypoints + VQA language supervision.",
+        "Stage 2: DD-PPO maximizing discounted return with simple Route Completion reward r_t = RC_t * prod(p_t) - P (soft penalties p_t in [0,1], hard terminating infraction penalty P)."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["CARLA Longest6 v2 (36 routes, 1-2 km)", "Bench2Drive (220 routes, 5 abilities)", "nuScenes Validation (Zero-Shot Open-Loop)"],
+      "key_insights": [
+        "Breaks the 0% success barrier on CARLA Longest6 v2: lifts InternVL3-1B from 18.43 DS / 0.00% SR / 21.17% RC to 39.89 DS / 25.00% SR / 47.24% RC (and InternVL2-1B from 13.11 to 37.44 DS).",
+        "Leads Bench2Drive non-privileged models with 86.8 DS, 69.5% SR, 275.4 efficiency, and 69.8% mean multi-ability score (beating SimLingo 85.1 DS / 67.3% SR and GeRo 81.9 DS / 60.1% SR).",
+        "Zero-shot nuScenes evaluation achieves 0.49 m avg L2 (0.29 / 0.43 / 0.75 m at 1/2/3 s) and 0.30% avg collision rate without training on any real-world data."
+      ],
+      "table": {
+        "caption": "CARLA Longest6 v2 Benchmark & RL Scaling / Action-Space Ablations (Tables 1, 4 & 5)",
+        "headers": ["Method / Variant", "Mode / Config", "DS ↑", "SR (%) ↑", "RC (%) ↑"],
+        "rows": [
+          ["UniAD / VAD (IL)", "Open-loop IL", "4.64 / 3.95", "0.00 / 0.00", "8.78 / 6.44"],
+          ["ORION (IL+RL)", "Open-loop RL", "11.13", "0.00", "15.98"],
+          ["InternVL2-1B (SimLingo)", "Open-loop IL", "13.11", "0.00", "19.55"],
+          ["InternVL3-1B (Base)", "Open-loop IL", "18.43", "0.00", "21.17"],
+          ["CLEAR (10M / mb 256)", "Small-batch PPO", "12.72", "0.00", "17.44"],
+          ["CLEAR (Direct Control)", "100M PPO (control)", "33.91", "19.44", "39.23"],
+          ["CLEAR (InternVL2-1B)", "100M PPO (waypoint)", "37.44", "25.00", "41.91"],
+          ["CLEAR (InternVL3-1B)", "100M PPO (waypoint)", "39.89", "25.00", "47.24"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/clear-rl-vla/fig_2.jpg",
+        "caption": "Fig. 2 — Qualitative Longest6 v2 rollouts: open-loop pretrained waypoints veer into a crash (top), whereas CLEAR's residual waypoint corrections follow traffic smoothly (bottom)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Pragmatic systems breakthrough: decoupling brittle CARLA rendering onto cheap V100 hosts unlocks 100M-sample closed-loop PPO for VLAs.",
+        "Simple, general residual waypoint formulation works drop-in across both InternVL2-1B and InternVL3-1B priors and yields +5.98 DS over direct control RL.",
+        "Demonstrates that a simple RC + infraction reward suffices when scaled to large PPO mini-batches (4,096) and 100M closed-loop transitions."
+      ],
+      "limitations": [
+        "Freezes both the vision encoder and LLM and disables autoregressive language reasoning during RL post-training due to compute constraints.",
+        "Still bounded by CARLA's GPU rendering stability, 6-day wall time, and sim-to-real visual/dynamics transfer gap.",
+        "Bench2Drive comfort score drops relative to SimLingo (25.7 vs. 33.7) because the simple RC reward does not explicitly regularize ride smoothness."
+      ],
+      "engineering_verdict": "Essential infra pattern for VLA closed-loop RL: keep simulator rendering off your H100/B200 learner cluster, learn bounded residuals around pretrained waypoint priors, and scale PPO mini-batches to 4K+.",
+      "discussion_question": "Once heterogeneous sim-learner pipelines make 100M-sample closed-loop RL routine, how much further can performance climb if we also unfreeze VLM reasoning tokens and add comfort/safety shaping?"
+    }
+  }
+}

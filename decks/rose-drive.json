@@ -1,0 +1,103 @@
+{
+  "node_id": "paper/rose-drive",
+  "generated_from": "https://arxiv.org/html/2611.30438",
+  "slides": {
+    "title": {
+      "title": "ROSE-Drive: Runtime Orchestration and System Evolution for Autonomous Driving",
+      "subtitle": "Model-agnostic runtime harness composing frozen driving models with structured skills, persistent task state, and offline coding-agent evolution",
+      "guiding_question": "How much closed-loop reliability and compute efficiency can system-level runtime orchestration unlock while keeping driving model, perception, and VLM weights completely frozen?",
+      "authors": "Qihang Huang, Zhidong Wang, Zirui Li, YuJie Yan, Jingsong Liang, Shiyu Fang, Collister Chua, Zhan Chen, Chen Lv (NTU, Tongji University)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-23",
+      "visual_tags": ["Runtime Harness", "System Evolution", "Frozen Models", "Bench2Drive"]
+    },
+    "motivation": {
+      "why_important": [
+        "Even strong E2E driving policies struggle in dense closed-loop interactions and long-tail layouts without system-level coordination.",
+        "Retraining monolithic model weights for every corner case is slow and brittle, whereas a reusable runtime harness can compound capabilities across models and benchmarks."
+      ],
+      "prior_limitations": [
+        "Prior agent runtimes (e.g., AutoAgent0, Argus) intervene via full trajectory replacement rather than composing model and skill outputs across control channels.",
+        "Whole-vehicle skill takeover discards useful learned steering and drops 62-route Bench2Drive DS from 99.77 to 84.47.",
+        "Running large VLA/driving models at every control tick wastes compute on routine cruising where cached references or feedback controllers suffice."
+      ],
+      "key_difference": [
+        "Introduces persistent task state and channel-level ownership across {nav, lat, lon}, letting model steering coexist with skill speed control through monitored handover trials.",
+        "Evolves skill solvers and coordination rules offline via coding agents inspecting execution records while keeping driving-model, perception, and VLM weights fixed."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "ROSE-Drive wraps any frozen driving model in a shared-state runtime orchestrator that binds distilled Qwen3-VL-2B task proposals to four reusable skill families, composes channel outputs, and adaptively skips redundant model calls.",
+      "inputs": "Multi-sensor observations converted into shared physical state (tracked objects, geometry, motion, validity), distilled Qwen3-VL-2B task/relation proposals every 5 ticks, and frozen driving model outputs via adapters.",
+      "outputs": "Safety-filtered lateral and longitudinal vehicle commands executed by PID or a frozen learned fallback controller, plus adaptive on-demand model inference triggers.",
+      "modules": [
+        "Perception Harness — Builds shared physical state from frozen PDM-Lite-trained camera-LiDAR detection and BEV semantic heads with validity checks.",
+        "Distilled VLM Proposer — Frozen Qwen3-VL-2B evaluates geometric candidate relations asynchronously every 5 steps to propose 5 relation families.",
+        "Reusable Skill Library — Four skill families (Traffic Interaction DP, Obstacle Passage QP, Rule Compliance, Route Guidance) exposing a unified 5-tuple contract.",
+        "Channel-Level Orchestrator — Allocates {nav, lat, lon} channel ownership separately from output source, enforces monitored handover trials, and switches controllers on tracking error.",
+        "Adaptive Scheduler — Skips driving-model inference whenever valid cached references, required holds, or active skill plans supply executable outputs."
+      ],
+      "core_equation": "a_t = eta_refresh OR NOT(eta_hold OR eta_reuse OR eta_plan);   u_t = G(Exec_{k_t}(z_tilde_t, x_t), E_t)",
+      "figure": {
+        "path": "assets/decks/rose-drive/fig_1.jpg",
+        "caption": "Fig. 2 — ROSE-Drive system architecture: capability composition, persistent task continuity, and adaptive inference scheduling driven by shared physical state and periodic VLM proposals."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Channel Ownership vs. Output Source: A traffic-interaction task can own {lat, lon} while keeping compatible model steering (source=0) and applying skill speed (source=i).",
+        "Monitored Model Handover Trials: Completion (d_i) and handover readiness (h_i) are decoupled; after switching output source back to the model, the task retains ownership during a trial and recovers if continuation fails.",
+        "Controller Adaptation & Safety Filter: Persistent lateral/heading/speed tracking error switches from PID to a frozen learned controller until low error restores PID, with safety filter G verifying every composed command.",
+        "Offline Coding-Agent Evolution: Coding agents analyze closed-loop execution logs to revise DP/QP skills and coordination rules across Stages 1 to 3 under a stable relation and contract interface."
+      ],
+      "training_stages": [
+        "Frozen Base Models & Perception: Reuses frozen AutoMoT, SimLingo, TransFuser++, and BridgeDrive checkpoints through model adapters without weight updates.",
+        "Open-Loop VLM Distillation: Trains Qwen3-VL-2B open-loop on PDM-Lite expert contexts and teacher-reviewed relation labels, then freezes it permanently.",
+        "Staged System Evolution: Develops Stage 1 (Bench2Drive v0.0.3), Stage 2 (v0.0.4 + CARLA training routes), and Stage 3 (Fail2Drive) strictly via offline skill/rule revisions inherited across stages."
+      ],
+      "losses": [
+        "Zero online weight gradient updates to driving models, perception backbones, or the VLM during system evolution.",
+        "Closed-loop execution logs, infraction diagnostics, and regression-route checks guide offline skill and orchestration revisions."
+      ],
+      "figure": {
+        "path": "assets/decks/rose-drive/fig_2.jpg",
+        "caption": "Fig. 3 — Capability composition and task continuity: (a) obstacle passage completes lane return after the VLM proposal disappears; (b) model steering and skill speed coexist through monitored handover."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Bench2Drive v0.0.3 (220 routes)", "Bench2Drive v0.0.4 (220 routes)", "Fail2Drive (100 Base-Gen pairs)", "Held-out CARLA Longest6 (36 routes)"],
+      "key_insights": [
+        "With frozen weights, ROSE-Drive lifts AutoMoT to 97.71 DS / 92.73% SR on Bench2Drive v0.0.3 and 97.66 DS / 93.18% SR on v0.0.4, surpassing privileged PDM-Lite (97.02) and LEAD (95.59) experts.",
+        "Frozen Stage 1-3 revisions transfer zero-shot to held-out Longest6: AutoMoT progresses from 25 -> 36 -> 44 -> 52 DS (91% RC) and SimLingo from 22 -> 36 -> 39 -> 47 DS (84% RC).",
+        "Adaptive scheduling skips model inference on 71.5% (AutoMoT) and 71.3% (SimLingo) of Longest6 control steps, cutting SimLingo median latency by 80.2% (521.3 ms to 103.2 ms on RTX 5090)."
+      ],
+      "table": {
+        "caption": "Closed-Loop Driving Performance Across Benchmarks & Frozen Models (Tables 3, 4 & 5)",
+        "headers": ["Model / System", "B2D v0.0.3 DS / SR", "B2D v0.0.4 DS / SR", "Fail2Drive DS / SR / HM"],
+        "rows": [
+          ["SimLingo (Alone)", "85.07 / 67.27%", "86.55 / 70.45%", "77.2 / 67.2% / 71.6"],
+          ["SimLingo + ROSE-Drive", "95.20 / 89.09%", "94.89 / 87.73%", "87.3 / 92.0% / 89.6"],
+          ["TransFuser++ (Alone)", "84.21 / 67.27%", "86.52 / 70.00%", "—"],
+          ["TransFuser++ + ROSE-Drive", "96.09 / 90.00%", "94.27 / 86.36%", "—"],
+          ["AutoMoT (Alone)", "89.68 / 75.45%", "84.32 / 66.36%", "74.8 / 64.0% / 68.9"],
+          ["AutoMoT + ROSE-Drive", "97.71 / 92.73%", "97.66 / 93.18%", "87.4 / 89.0% / 88.2"],
+          ["BridgeDrive -> + ROSE-Drive", "—", "—", "86.8 -> 90.3 / 96.5% / 93.3"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Proves massive closed-loop gains (+8 to +13 DS on Bench2Drive, >2x DS on Longest6) are achievable purely via runtime orchestration and offline harness evolution without touching model weights.",
+        "Clean channel-level abstraction transfers seamlessly across four heterogeneous driving models (including camera-only SimLingo) and unseen route distributions.",
+        "Skips >71% of expensive driving-model forward passes while outperforming fixed-schedule inference by +5.02 DS on hard routes."
+      ],
+      "limitations": [
+        "Periodic VLM calls still create a noticeable p90 latency tail (840 ms for SimLingo, 340 ms for AutoMoT on RTX 5090).",
+        "Skill solvers depend on a shared camera-LiDAR perception harness; camera-only SimLingo required adding this module at the system level.",
+        "Evaluated strictly in synchronous CARLA simulation across four models; real-world sensor noise and asynchronous latency remain untested."
+      ],
+      "engineering_verdict": "Compelling blueprint for production AV runtime harnesses—decoupling channel ownership, monitored handovers, and offline coding-agent skill evolution compounds safety far faster than retraining base weights alone.",
+      "discussion_question": "When frozen policies + evolved runtime harnesses already surpass privileged simulation experts, what should remain inside learned neural weights versus explicit skill contracts?"
+    }
+  }
+}
