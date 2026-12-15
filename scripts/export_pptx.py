@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from kg_lib import kg_root
+from math_fmt import parse_math_runs
 
 # 16:9 widescreen slide dimensions in EMU (13.333 in x 7.5 in)
 SLIDE_W = 12192000
@@ -64,42 +65,68 @@ def _textbox(
     y: int,
     w: int,
     h: int,
-    paragraphs: list[tuple[str, int, bool, str, bool]],
+    paragraphs: list[tuple[Any, ...]],
     fill_hex: str | None = None,
+    border_hex: str | None = None,
 ) -> str:
-    """Create a DrawingML text box.
+    """Create a DrawingML text box with native auto-fit and rich math runs.
 
-    Each paragraph tuple: (text, font_pt, bold, color_hex, is_bullet)
+    Each paragraph tuple:
+      (text, font_pt, bold, color_hex, is_bullet)
+      or optional 6th element math_mode in {False, "inline", "equation"}.
     """
     p_xml: list[str] = []
-    for text, pt, bold, color, is_bullet in paragraphs:
+    for para in paragraphs:
+        text, pt, bold, color, is_bullet = para[:5]
+        math_mode = para[5] if len(para) > 5 else False
         if not text:
             continue
         sz = pt * 100
         b_attr = ' b="1"' if bold else ""
         if is_bullet:
-            ppr = '<a:pPr marL="228600" indent="-171450"><a:spcBef><a:spcPts val="400"/></a:spcBef><a:buChar char="•"/></a:pPr>'
+            ppr = '<a:pPr marL="228600" indent="-171450"><a:spcBef><a:spcPts val="350"/></a:spcBef><a:buChar char="•"/></a:pPr>'
         else:
-            ppr = '<a:pPr><a:spcBef><a:spcPts val="300"/></a:spcBef></a:pPr>'
-        p_xml.append(
-            f"<a:p>{ppr}"
-            f'<a:r><a:rPr lang="en-US" sz="{sz}"{b_attr} dirty="0">'
-            f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
-            f'<a:latin typeface="Helvetica Neue"/></a:rPr>'
-            f"<a:t>{_esc(text)}</a:t></a:r></a:p>"
-        )
+            ppr = '<a:pPr><a:spcBef><a:spcPts val="250"/></a:spcBef></a:pPr>'
+
+        typeface = "Cambria Math" if math_mode == "equation" else "Helvetica Neue"
+        if math_mode:
+            runs = parse_math_runs(str(text), full_equation=(math_mode == "equation"))
+        else:
+            runs = [(str(text), "normal")]
+
+        r_xml: list[str] = []
+        for rtxt, rstyle in runs:
+            if not rtxt:
+                continue
+            baseline = ""
+            if rstyle == "sup":
+                baseline = ' baseline="30000"'
+            elif rstyle == "sub":
+                baseline = ' baseline="-25000"'
+            r_xml.append(
+                f'<a:r><a:rPr lang="en-US" sz="{sz}"{b_attr}{baseline} dirty="0">'
+                f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+                f'<a:latin typeface="{typeface}"/></a:rPr>'
+                f"<a:t>{_esc(rtxt)}</a:t></a:r>"
+            )
+        p_xml.append(f"<a:p>{ppr}{''.join(r_xml)}</a:p>")
     if not p_xml:
         p_xml.append("<a:p/>")
 
     fill_xml = f'<a:solidFill><a:srgbClr val="{fill_hex}"/></a:solidFill>' if fill_hex else "<a:noFill/>"
+    ln_xml = (
+        f'<a:ln w="12700"><a:solidFill><a:srgbClr val="{border_hex}"/></a:solidFill></a:ln>'
+        if border_hex
+        else "<a:ln><a:noFill/></a:ln>"
+    )
     return (
         f'<p:sp><p:nvSpPr><p:cNvPr id="{sp_id}" name="Box {sp_id}"/>'
         f'<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
         f'<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>'
         f'<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 4000"/></a:avLst></a:prstGeom>'
-        f'{fill_xml}<a:ln><a:noFill/></a:ln></p:spPr>'
-        f'<p:txBody><a:bodyPr wrap="square" lIns="114300" tIns="76200" rIns="114300" bIns="76200"/>'
-        f'<a:lstStyle/>{"".join(p_xml)}</p:txBody></p:sp>'
+        f"{fill_xml}{ln_xml}</p:spPr>"
+        f'<p:txBody><a:bodyPr wrap="square" lIns="114300" tIns="76200" rIns="114300" bIns="76200">'
+        f'<a:normAutofit/></a:bodyPr><a:lstStyle/>{"".join(p_xml)}</p:txBody></p:sp>'
     )
 
 
@@ -247,34 +274,50 @@ def export_deck_to_pptx(root: Path, deck_path: Path, out_path: Path) -> Path:
     )
     slide_xmls.append(_slide_xml(sh2, footer, 2))
 
-    # Slide 3 — Method Overview
+    # Slide 3 — Method Overview (with dedicated full-width Core Formulation card)
     has_f3 = bool(s3.get("figure") and (root / s3["figure"].get("path", "")).exists())
-    p3 = [
+    has_eq3 = bool(str(s3.get("core_equation") or "").strip())
+    body_h3 = int(4.55 * EMU_PER_IN) if has_eq3 else int(5.55 * EMU_PER_IN)
+    p3: list[tuple[Any, ...]] = [
         (s3.get("one_liner", ""), 14, True, "1D1D1F", False),
-        (f"Input: {s3.get('inputs', '')}", 13, False, "424245", False),
-        (f"Output: {s3.get('outputs', '')}", 13, False, "424245", False),
-        ("Key Modules", 14, True, "007AFF", False),
-    ] + [(m, 13, False, "1D1D1F", True) for m in s3.get("modules", [])]
-    if s3.get("core_equation"):
-        p3.append((f"Formulation: {s3['core_equation']}", 12, True, "8944AB", False))
+        (f"Input: {s3.get('inputs', '')}", 12, False, "424245", False),
+        (f"Output: {s3.get('outputs', '')}", 12, False, "424245", False),
+        ("Key Modules", 13, True, "007AFF", False),
+    ] + [(m, 12, False, "1D1D1F", True, "inline") for m in s3.get("modules", [])]
     sh3 = (
         _textbox(30, int(0.65 * EMU_PER_IN), int(0.45 * EMU_PER_IN), int(12.0 * EMU_PER_IN), int(0.6 * EMU_PER_IN),
                  [("Method Overview", 26, True, "1D1D1F", False)])
-        + _textbox(31, int(0.65 * EMU_PER_IN), int(1.15 * EMU_PER_IN),
-                   int(5.6 * EMU_PER_IN) if has_f3 else int(12.0 * EMU_PER_IN), int(5.55 * EMU_PER_IN), p3, fill_hex="FFFFFF")
-        + (attach_fig(2, s3.get("figure"), 32, int(6.45 * EMU_PER_IN), int(1.15 * EMU_PER_IN), int(6.2 * EMU_PER_IN), int(5.55 * EMU_PER_IN)) if has_f3 else "")
+        + _textbox(31, int(0.65 * EMU_PER_IN), int(1.12 * EMU_PER_IN),
+                   int(5.65 * EMU_PER_IN) if has_f3 else int(12.0 * EMU_PER_IN), body_h3, p3, fill_hex="FFFFFF")
+        + (attach_fig(2, s3.get("figure"), 32, int(6.5 * EMU_PER_IN), int(1.12 * EMU_PER_IN), int(6.15 * EMU_PER_IN), body_h3) if has_f3 else "")
     )
+    if has_eq3:
+        eq_str = str(s3["core_equation"]).strip()
+        eq_pt = 14 if len(eq_str) <= 78 else (12 if len(eq_str) <= 125 else 11)
+        sh3 += _textbox(
+            34,
+            int(0.65 * EMU_PER_IN),
+            int(5.82 * EMU_PER_IN),
+            int(12.0 * EMU_PER_IN),
+            int(0.95 * EMU_PER_IN),
+            [
+                ("CORE FORMULATION", 9, True, "007AFF", False),
+                (eq_str, eq_pt, False, "1D1D1F", False, "equation"),
+            ],
+            fill_hex="F0F5FF",
+            border_hex="C5D9FF",
+        )
     slide_xmls.append(_slide_xml(sh3, footer, 3))
 
     # Slide 4 — Method Details & Training
     has_f4 = bool(s4.get("figure") and (root / s4["figure"].get("path", "")).exists())
-    p4 = [("Core Mechanism", 15, True, "007AFF", False)]
-    p4 += [(b, 13, False, "1D1D1F", True) for b in s4.get("key_mechanism", [])]
+    p4: list[tuple[Any, ...]] = [("Core Mechanism", 15, True, "007AFF", False)]
+    p4 += [(b, 13, False, "1D1D1F", True, "inline") for b in s4.get("key_mechanism", [])]
     p4 += [("Pre / Mid / Post-Training Stages", 15, True, "AF52DE", False)]
-    p4 += [(b, 13, False, "1D1D1F", True) for b in s4.get("training_stages", [])]
+    p4 += [(b, 13, False, "1D1D1F", True, "inline") for b in s4.get("training_stages", [])]
     if s4.get("losses"):
         p4 += [("Losses & Supervision", 14, True, "FF9500", False)]
-        p4 += [(b, 12, False, "424245", True) for b in s4.get("losses", [])]
+        p4 += [(b, 12, False, "424245", True, "inline") for b in s4.get("losses", [])]
     sh4 = (
         _textbox(40, int(0.65 * EMU_PER_IN), int(0.45 * EMU_PER_IN), int(12.0 * EMU_PER_IN), int(0.6 * EMU_PER_IN),
                  [("Method Details & Training", 26, True, "1D1D1F", False)])

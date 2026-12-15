@@ -1713,11 +1713,22 @@ def _render_interactive_html(data: dict[str, Any], repo_url: str = "") -> str:
   .deck-io { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; font-size: 13.5px; color: var(--text-secondary); }
   .deck-io strong { color: var(--text); }
   .deck-eq {
-    margin-top: 12px; padding: 10px 14px; border-radius: 10px;
-    background: var(--wiki-bg); color: var(--wiki-text);
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-    font-size: 12.5px; font-weight: 600; overflow-x: auto;
+    margin-top: 14px; padding: 12px 16px; border-radius: 12px;
+    background: var(--wiki-bg); color: var(--text);
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    font-family: "STIX Two Math", "Cambria Math", "Times New Roman", Georgia, serif;
+    font-size: 15px; line-height: 1.75; overflow-x: auto; letter-spacing: 0.01em;
   }
+  .deck-eq-label {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 4px;
+  }
+  .deck-eq sub, .deck-eq sup, .deck-list sub, .deck-list sup {
+    font-size: 0.74em; line-height: 0; position: relative; vertical-align: baseline;
+  }
+  .deck-eq sup, .deck-list sup { top: -0.42em; }
+  .deck-eq sub, .deck-list sub { bottom: -0.24em; }
   .deck-fig-box {
     background: #ffffff; border: 1px solid var(--border);
     border-radius: 15px; padding: 12px; text-align: center;
@@ -2612,9 +2623,94 @@ function renderFigHtml(fig) {
   return `<div class="deck-fig-box"><img src="${esc(url)}" alt="${esc(fig.caption || 'Paper figure')}" data-zoom-img="${esc(url)}" />${fig.caption ? `<div class="deck-fig-cap">${esc(fig.caption)}</div>` : ""}</div>`;
 }
 
-function renderListHtml(items) {
+const MATH_GREEK = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", eps: "ε",
+  zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ",
+  mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ",
+  phi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ",
+  Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+};
+const MATH_GREEK_RE = new RegExp("(?<![A-Za-z])(" + Object.keys(MATH_GREEK).sort((a,b) => b.length - a.length).join("|") + ")(?![A-Za-z])", "g");
+const MATH_ACCENTS = { hat: "\u0302", bar: "\u0304", tilde: "\u0303", dot: "\u0307" };
+const MATH_ACCENT_RE = /(?<![A-Za-z])([A-Za-z]+|[α-ωΑ-Ω])_(hat|bar|tilde|dot)(?![A-Za-z])/g;
+
+function normalizeMathSymbols(expr, fullEq) {
+  let s = String(expr || "");
+  s = s.replace(/\\mathbb\{E\}/g, "𝔼").replace(/\\mathbb\{R\}/g, "ℝ").replace(/\\mathcal\{N\}/g, "𝒩")
+       .replace(/\\mathcal\{([A-Za-z])\}/g, "$1").replace(/\\(?:text|mathrm|operatorname)\{([^}]*)\}/g, "$1")
+       .replace(/\\(hat|bar|tilde|dot)\{([^}]+)\}/g, "$2_$1").replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1) / ($2)")
+       .replace(/\\sum/g, "∑").replace(/\\prod/g, "∏").replace(/\\sqrt/g, "√")
+       .replace(/\\leq|\\le/g, "≤").replace(/\\geq|\\ge/g, "≥").replace(/\\neq/g, "≠")
+       .replace(/\\approx/g, "≈").replace(/\\sim/g, "∼").replace(/\\in/g, "∈")
+       .replace(/\\cup/g, "∪").replace(/\\cap/g, "∩").replace(/\\rightarrow|\\to/g, "→")
+       .replace(/\\leftarrow/g, "←").replace(/\\times/g, "×").replace(/\\cdot/g, "·").replace(/\\Vert|\\\|/g, "‖");
+  s = s.replace(/<->/g, "↔").replace(/->/g, "→").replace(/<-/g, "←")
+       .replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/!=/g, "≠").replace(/\|\|/g, "‖")
+       .replace(/\bsqrt\(/g, "√(").replace(/\bsum(?=[_\s(])/g, "∑").replace(/\bprod(?=[_\s(])/g, "∏");
+  if (fullEq) {
+    s = s.replace(/\s+\*\s+/g, " · ").replace(/(?<=[A-Za-z0-9α-ωΑ-Ω)\]])\*(?=[A-Za-z0-9α-ωΑ-Ω(\[])/g, " · ")
+         .replace(/\s+in\s+/g, " ∈ ").replace(/\s+U\s+/g, " ∪ ")
+         .replace(/(?<![A-Za-z0-9_])~\s*/g, " ∼ ").replace(/\s+-\s+/g, " − ")
+         .replace(/(?<![A-Za-z])E(?=\[|_\{)/g, "𝔼").replace(/(?<=[=\s])N\(/g, "𝒩(");
+  }
+  s = s.replace(MATH_GREEK_RE, (_, g) => MATH_GREEK[g]);
+  s = s.replace(MATH_ACCENT_RE, (_, base, acc) => base.length === 1 ? (base + MATH_ACCENTS[acc]) : `${acc}(${base})`);
+  return s;
+}
+
+function formatMathHtml(expr, fullEq = true) {
+  const s = normalizeMathSymbols(expr, fullEq);
+  let out = "";
+  let buf = "";
+  const flush = () => { if (buf) { out += esc(buf); buf = ""; } };
+  const n = s.length;
+  let i = 0;
+  while (i < n) {
+    const ch = s[i];
+    if (ch === "*" && i > 0 && /[A-Za-zα-ωΑ-Ω]/.test(s[i - 1]) && (i + 1 === n || !/[A-Za-z0-9]/.test(s[i + 1]))) {
+      flush();
+      out += "<sup>∗</sup>";
+      i++;
+      continue;
+    }
+    if ((ch === "_" || ch === "^") && i + 1 < n && !/[\s)\]}]/.test(s[i + 1])) {
+      if (!fullEq && ch === "_" && /[a-z]{4,}$/.test(buf)) {
+        buf += ch; i++; continue;
+      }
+      flush();
+      const tag = ch === "_" ? "sub" : "sup";
+      let grp = "";
+      let j = i + 1;
+      if (s[j] === "{") {
+        let depth = 1; j++;
+        const start = j;
+        while (j < n && depth > 0) { if (s[j] === "{") depth++; else if (s[j] === "}") depth--; j++; }
+        grp = s.slice(start, j - 1);
+      } else if (s[j] === "*") {
+        grp = "∗"; j++;
+      } else {
+        const m = s.slice(j).match(/^([+-]?[A-Za-z0-9α-ωΑ-Ω]+(?:[:\-][A-Za-z0-9α-ωΑ-Ω]+)*)/);
+        if (m) { grp = m[1]; j += m[1].length; }
+        else if (s[j] === "(" && s.indexOf(")", j + 1) !== -1 && s.indexOf(")", j + 1) - j <= 8) {
+          const end = s.indexOf(")", j + 1); grp = s.slice(j, end + 1); j = end + 1;
+        } else { grp = s[j]; j++; }
+      }
+      const grpClean = normalizeMathSymbols(grp, true).replace(/[{}]/g, "");
+      if (grpClean) out += `<${tag}>${esc(grpClean)}</${tag}>`;
+      i = j;
+      continue;
+    }
+    buf += ch;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+function renderListHtml(items, withMath = false) {
   if (!items || !items.length) return "";
-  return `<ul class="deck-list">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  return `<ul class="deck-list">${items.map(x => `<li>${withMath ? formatMathHtml(x, false) : esc(x)}</li>`).join("")}</ul>`;
 }
 
 function renderDeckSlide() {
@@ -2662,19 +2758,22 @@ function renderDeckSlide() {
           <div><strong>Input:</strong> ${esc(d.inputs || "")}</div>
           <div><strong>Output:</strong> ${esc(d.outputs || "")}</div>
         </div>
-        ${renderListHtml(d.modules)}
-        ${d.core_equation ? `<div class="deck-eq">${esc(d.core_equation)}</div>` : ""}
+        ${renderListHtml(d.modules, true)}
       </div>`;
+    const eqBlock = d.core_equation
+      ? `<div class="deck-eq"><div class="deck-eq-label">Core Formulation</div>${formatMathHtml(d.core_equation, true)}</div>`
+      : "";
     html = `<div class="deck-slide-kicker">Slide 3 · Method Overview</div><h2 class="deck-slide-h">End-to-End Architecture</h2>`
-      + (figHtml ? `<div class="deck-grid-2 wide-fig">${bodyCol}${figHtml}</div>` : bodyCol);
+      + (figHtml ? `<div class="deck-grid-2 wide-fig">${bodyCol}${figHtml}</div>` : bodyCol)
+      + eqBlock;
   } else if (i === 3) {
     const d = s.method_details || {};
     const figHtml = renderFigHtml(d.figure);
     const bodyCol = `
       <div>
-        <div class="deck-card"><h4>Core Mechanism</h4>${renderListHtml(d.key_mechanism)}</div>
-        <div class="deck-card"><h4 class="purple">Pre / Mid / Post-Training Stages</h4>${renderListHtml(d.training_stages)}</div>
-        ${d.losses && d.losses.length ? `<div class="deck-card"><h4 class="orange">Losses & Supervision</h4>${renderListHtml(d.losses)}</div>` : ""}
+        <div class="deck-card"><h4>Core Mechanism</h4>${renderListHtml(d.key_mechanism, true)}</div>
+        <div class="deck-card"><h4 class="purple">Pre / Mid / Post-Training Stages</h4>${renderListHtml(d.training_stages, true)}</div>
+        ${d.losses && d.losses.length ? `<div class="deck-card"><h4 class="orange">Losses & Supervision</h4>${renderListHtml(d.losses, true)}</div>` : ""}
       </div>`;
     html = `<div class="deck-slide-kicker">Slide 4 · Method Details & Training</div><h2 class="deck-slide-h">How It Works Under the Hood</h2>`
       + (figHtml ? `<div class="deck-grid-2">${bodyCol}${figHtml}</div>` : bodyCol);

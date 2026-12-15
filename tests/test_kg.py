@@ -279,7 +279,24 @@ class TestSixSlideDecks(unittest.TestCase):
         self.assertIn("img-src 'self' data:", html)
         self.assertIn("connect-src 'none'", html)
         self.assertIn("deck-modal", html)
+        self.assertIn("formatMathHtml", html)
         self.assertIn("assets/decks/diffusiondrive/fig_1.png", html)
+
+    def test_pptx_math_formatting_and_autofit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_pptx = export_pptx.export_deck_to_pptx(
+                ROOT, ROOT / "decks" / "bridgesim.json", Path(tmp) / "bridgesim.pptx"
+            )
+            with zipfile.ZipFile(out_pptx, "r") as zf:
+                s3_xml = zf.read("ppt/slides/slide3.xml").decode("utf-8")
+                ET.fromstring(s3_xml)
+                self.assertIn('baseline="30000"', s3_xml)
+                self.assertIn('baseline="-25000"', s3_xml)
+                self.assertIn('typeface="Cambria Math"', s3_xml)
+                self.assertIn("<a:normAutofit/>", s3_xml)
+                self.assertIn("Q\u0302", s3_xml)
+                self.assertIn("γ", s3_xml)
+                self.assertIn("𝔼", s3_xml)
 
 
 if __name__ == "__main__":
