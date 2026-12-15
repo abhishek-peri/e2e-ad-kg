@@ -1,0 +1,90 @@
+{
+  "node_id": "blog/kesai-causality-world-models",
+  "generated_from": "https://kashyap7x.substack.com/p/causality-in-driving-world-models",
+  "slides": {
+    "title": {
+      "title": "Causality in Driving World Models",
+      "subtitle": "Diagnosing observational policy bias in world models and fixing causal errors via editable dual-stream states and render-free counterfactual mixing",
+      "guiding_question": "Why do driving world models trained on observational logs hallucinate spurious reactions from other vehicles, and how can explicit state streams + counterfactual synthetic data cure this bias?",
+      "authors": "Kashyap Chitta (KE:SAI / ELLIS Institute Tübingen)",
+      "venue": "Kashyap's Substack (KE:SAI)",
+      "date": "2026-12-13",
+      "visual_tags": ["Causality", "World Models", "Policy Bias", "Dual-Stream State", "Counterfactual Mixing"]
+    },
+    "motivation": {
+      "why_important": [
+        "Evaluating and post-training driving policies inside learned world models requires accurate counterfactual physics: other vehicles must react causally to ego actions—not via spurious dataset correlations.",
+        "Explicitly editable, inspectable world states are essential to test whether a world model actually respects interventions."
+      ],
+      "prior_limitations": [
+        "Observational confounding: in real highway logs, ego and lead cars often brake together for traffic jams; if an evaluated policy phantom-brakes on an empty road, a confounded world model spuriously slows the lead car too, hiding the policy bug.",
+        "Frontier driving world models often take structured states only as mandatory inputs (delegating multi-agent behavior to external simulators or non-reactive log replay).",
+        "Policy bias in video-only world models (e.g., Kyutai's Beyond Pixels Rocket League bots rushing the ball even with controls removed) is hard to measure or repair without an explicit state stream."
+      ],
+      "key_difference": [
+        "Synthesizes dual-stream video + explicit state architectures (NVIDIA BirdDreams BEV, Kyutai Beyond Pixels vectorized 3D state) that allow direct editing, measurement, and unpaired synthetic state training.",
+        "Demonstrates in a controlled py123d + nuPlan driving scene-graph study that replacing 25% of real logs with render-free counterfactuals sharply fixes lead-car, following-car, and traffic-light causality."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Expose and repair causal confounding in driving world models by representing scenes as explicit editable states (BEV, vectors, or text scene graphs) and mixing in lightweight, render-free counterfactual synthetic rollouts.",
+      "inputs": "2 s scene history (vehicle positions, speeds, lane assignments, traffic-light states extracted via py123d from nuPlan Las Vegas), proposed ego action, and optional traffic-light interventions.",
+      "outputs": "Iterative 0.5 s future multi-agent state predictions (or joint video + editable BEV/vector states in dual-stream architectures) audited via single-variable counterfactual tests.",
+      "modules": [
+        "Dual-Stream Video + State Paradigm — BirdDreams (joint camera + schematic BEV) and Beyond Pixels (cross-attending video + 3D position/velocity vectors) enable scene editing and quantitative bias audits.",
+        "Unpaired Synthetic State Mixing (RoLeSynth Pattern) — injects diverse synthetic behavioral rollouts into the state stream without expensive paired video rendering.",
+        "Unified Driving Scene Graph + py123d Extractor — serializes real nuPlan Las Vegas recordings and randomized synthetic road layouts into LLM-readable text scene graphs.",
+        "Counterfactual Evaluation Harness — replays identical 2 s histories while flipping exactly one variable (ego brakes vs. keeps going; neighboring traffic light turns green) to measure causal error."
+      ]
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Paired Counterfactual Futures Without Rendering: programmatically constructs identical initial highway scenes with two futures (ego brakes vs. ego keeps going) while the lead car maintains constant speed—breaking the observational correlation.",
+        "Fine-Tuning an Open LLM World Model: fine-tunes Inkling 2 Mini on ~600 scene-graph examples (orchestrated via MiniMax M4 + OpenCode + Tinker) to autoregressively roll out 0.5 s steps over 3 s.",
+        "Real-Only vs. 75% Real + 25% Synthetic Mix: holds total training budget constant (~600 examples) while swapping one quarter of real Las Vegas nuPlan clips for randomized synthetic counterfactuals.",
+        "Three Single-Intervention Causal Probes: (1) spurious lead-car slowdown when ego brakes; (2) reactive following-car braking / rear-end collision rate; (3) adjacent vehicle launching on green while ego stays stopped."
+      ],
+      "training_stages": [
+        "Stage 1 — Real Scene-Graph Extraction: extract nuPlan Las Vegas trajectories and map/signal topology using py123d into compact text scene graphs.",
+        "Stage 2 — Mixed Observational + Counterfactual Fine-Tuning: fine-tune Inkling 2 Mini on 75% real nuPlan + 25% render-free synthetic counterfactuals at matched ~600-example budget.",
+        "Stage 3 — Interventional Audit: evaluate both nominal prediction accuracy on unseen nuPlan and causal accuracy on held-out single-intervention synthetic scenarios."
+      ],
+      "losses": [
+        "Autoregressive next-state scene-graph prediction over 0.5 s steps conditioned on 2 s history, proposed ego action, and traffic-light state changes."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Unseen nuPlan Las Vegas Logs (0.5 s & 3 s Position Error)", "Held-Out Single-Intervention Counterfactual Driving Suite (Highway Braking & Intersection Signals)"],
+      "key_insights": [
+        "Nominal accuracy is preserved: on unseen nuPlan scenes, both real-only and 25%-synthetic models reach ~0.5 m average error at 0.5 s (beating constant-velocity; real-only edges slightly ahead at 3 s).",
+        "Replacing 25% of real logs with render-free synthetic counterfactuals cuts spurious lead-car slowdown (1.1 -> 0.8 m/s), slashes following-car rear-end collisions (32% -> 12%), and lifts green-light start response from 6.5% -> 51%.",
+        "Residual leakage still occurs: when the ego car crossed an intersection, the mixed model slightly increased spurious red-light running by another car (4.8% -> 7.0%), showing targeted audits must remain ongoing."
+      ],
+      "table": {
+        "caption": "Real-Only vs. 25% Synthetic Counterfactual Mixing (~600 Examples, Inkling 2 Mini)",
+        "headers": ["Evaluation Metric / Causal Probe", "Real nuPlan Only", "75% Real + 25% Synthetic", "Causal Effect"],
+        "rows": [
+          ["Unseen nuPlan 0.5 s Position Error ↓", "~0.5 m", "~0.5 m", "Maintains nominal real-log accuracy"],
+          ["Spurious Lead-Car Slowdown (Ego Brakes) ↓", "1.1 m/s", "0.8 m/s", "Reduces observational confounding"],
+          ["Following-Car Rear-End Collision Rate ↓", "32%", "12%", "Stronger reactive braking by rear car"],
+          ["Neighbor Starts on Green (Ego Stopped) ↑", "6.5%", "51%", "Decouples neighbor motion from ego"],
+          ["Spurious Red-Light Crossing (Ego Crosses) ↓", "4.8%", "7.0%", "Slight remaining bias to monitor"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Pinpoints an understudied failure mode ('spurious lead-car braking') that can silently invalidate closed-loop world-model policy evaluation.",
+        "Connects BirdDreams, Beyond Pixels, and driving scene graphs into one actionable pattern: dual-stream explicit state + unpaired render-free counterfactual data.",
+        "Demonstrates rapid agent-orchestrated experimentation (MiniMax M4 + OpenCode + Tinker) turning causal failure diagnosis into targeted synthetic fixes within hours."
+      ],
+      "limitations": [
+        "Toy-scale (~600 examples) text scene-graph study without pixel-level video synthesis; transfer to full real-world traffic and frontier video world models remains untested.",
+        "Counterfactual mixing improved three core causal probes but slightly regressed a fourth (4.8% -> 7.0% false red-light crossing), highlighting subtle trade-offs.",
+        "Frontier 3D/video models with explicit state control (such as upcoming World Labs Atlas extensions) are still needed to validate unpaired state mixing at scale."
+      ],
+      "engineering_verdict": "Do not trust observational video world models as closed-loop policy evaluators without interventional stress tests; pair video generation with an explicit editable state stream so cheap render-free counterfactuals can debias multi-agent reactions.",
+      "discussion_question": "In a dual-stream video + state world model, how much unpaired synthetic state data can be mixed before the state stream diverges from the visual rendering stream's physical plausibility?"
+    }
+  }
+}

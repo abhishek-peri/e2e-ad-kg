@@ -1,0 +1,103 @@
+{
+  "node_id": "paper/comma-world-model-driving",
+  "generated_from": "https://arxiv.org/html/2504.19077",
+  "slides": {
+    "title": {
+      "title": "Learning to Drive from a World Model",
+      "subtitle": "First real-world ADAS driving policy trained purely on-policy inside a learned Future-Anchored Diffusion Transformer World Model",
+      "guiding_question": "Can a learned world model trained on real fleet video replace handcrafted driving rules and simulators to train an end-to-end ADAS policy deployed on real roads?",
+      "authors": "Mitchell Goff, Greg Hogan, George Hotz, Armand du Parc Locmaria, Kacper Raczy, Harald Schäfer, Adeeb Shihadeh, Weixing Zhang, Yassine Yousfi (comma.ai)",
+      "venue": "arXiv 2025",
+      "date": "2025-04-27",
+      "visual_tags": ["World Model", "On-Policy Training", "Future Anchoring", "Rectified Flow DiT", "openpilot"]
+    },
+    "motivation": {
+      "why_important": [
+        "Handcrafted perception-plus-rules driving stacks demand endless corner-case engineering, whereas end-to-end learning scales directly with human fleet data and compute.",
+        "Closing the loop during training requires realistic data-driven simulation so policies encounter and recover from their own mistakes."
+      ],
+      "prior_limitations": [
+        "Off-policy Behavior Cloning suffers from non-i.i.d. covariate shift: small steering errors compound into out-of-distribution states never seen in human logs.",
+        "Traditional game-engine simulators (CARLA, MetaDrive) lack real-world visual and behavioral diversity.",
+        "Depth-based Reprojective Simulation assumes static scenes (no counterfactual traffic), fails on nighttime lighting/reflections, caps translation under 4 m, and leaks pose-delta artifacts."
+      ],
+      "key_difference": [
+        "Prepend future frames and poses (Future Anchoring) to a 500M Rectified Flow Diffusion Transformer World Model + Plan Head so offline rollouts naturally generate human-like recovery pressure.",
+        "Train a vision-only temporal policy on-policy inside this learned world model via IMPALA-style distributed rollouts and deploy it directly to real-world openpilot cars."
+      ],
+      "figure": {
+        "path": "assets/decks/comma-world-model-driving/fig_1.jpg",
+        "caption": "Fig. 2 — Depth-based Reprojective Simulation: input image and depth map at time T (left) reprojected across four translation vectors (right), illustrating limited range and artifacts."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Train a Future-Anchored 3D DiT World Model with a joint Plan Head on fleet video, then distill its recovery actions into a FastViT + Transformer driving policy via IMPALA-style on-policy rollouts.",
+      "inputs": "5 Hz camera video (128x256, Stable Diffusion VAE 8x8 latents), MSCKF 6-DoF ego poses, 2 s past context, and 1 s prepended future anchoring frames (T < f_s < 9 s).",
+      "outputs": "Autoregressively sampled future video latents (15-step Euler Rectified Flow), 10 s 5-hypothesis plan trajectories, and onboard desired steering curvature + longitudinal acceleration.",
+      "modules": [
+        "Stable Diffusion VAE Encoder — compresses 128x256 camera frames by 8x8 into 4-channel latents (test reconstruction baseline LPIPS = 0.148).",
+        "Future-Anchored 3D DiT World Model (250M/500M/1B) — frame-wise causal attention (for KV-caching) conditioned via per-timestep AdaLN on poses, world steps, and noise levels.",
+        "Joint Plan Head (MHP) — residual FFN predicting 5 trajectory hypotheses over 10 s with Laplace NLL to supply recovery action ground truth.",
+        "Vehicle Model & Domain Randomization — maps actions to poses while simulating steering delay, dynamics, and wind for sim-to-real transfer.",
+        "FastViT + Temporal Policy with Information Bottleneck — frozen FastViT (~700-bit Gaussian noise bottleneck) feeding a 2 s Transformer temporal policy."
+      ],
+      "core_equation": "L = L_RF(w(o_tau, p, tau), o - eps) + alpha * L_MHP(plan, T),   I_bottleneck = 0.5 * log(1 + SNR) ~ 700 bits",
+      "figure": {
+        "path": "assets/decks/comma-world-model-driving/fig_3.jpg",
+        "caption": "Fig. 4 — Five World Model rollouts: last past context frames (blue), first future-anchoring frames (red), and sequentially simulated frames (green) executing lane changes."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Future Anchoring Recovery Pressure: prepending future states (p_{f_s..f_e}, o_{f_s..f_e}) compels the Plan Head to output trajectories converging back to real human goals even from off-center rollout states.",
+        "Noise-Level Augmentation: with p = 0.3, corrupts context latents with Logit-Normal(0.0, 0.25) noise while feeding tau = 0 to the model, curbing autoregressive rollout drift.",
+        "700-Bit Gaussian Information Bottleneck: additive white Gaussian noise on FastViT embeddings blocks the policy from exploiting simulator-specific rendering or reprojection shortcuts.",
+        "IMPALA On-Policy Actor-Learner Loop: parallel actors roll out the latest policy inside the simulator while recording Plan Model recovery targets a_hat^{wp} for the central learner."
+      ],
+      "training_stages": [
+        "Stage 1 — World Model + Plan Head Pre-Training: train 500M DiT on 400k 1-minute fleet segments (5 Hz) using Rectified Flow + 5-hypothesis MHP Laplace NLL.",
+        "Stage 2 — Feature Extractor Mid-Training: train supervised FastViT on lanes, road edges, lead car, and trajectories under a ~700-bit Gaussian information bottleneck, then freeze.",
+        "Stage 3 — On-Policy Temporal Policy Post-Training: train the 2 s Transformer temporal policy on-policy against Future-Anchored Plan Model targets with Vehicle Model domain randomization."
+      ],
+      "losses": [
+        "Rectified Flow MSE loss L_RF = ||w(o_tau, p, tau) - (o - eps)||^2 with tau ~ Logit-Normal(0.0, 1.0).",
+        "Multi-Hypothesis Planning (5 hypotheses) heteroscedastic Laplace NLL loss L_T for both World Model Plan Head and policy trajectory head."
+      ],
+      "figure": {
+        "path": "assets/decks/comma-world-model-driving/fig_2.jpg",
+        "caption": "Fig. 3 — Nighttime Reprojective Simulation limitation: ignoring light transport produces pronounced lighting and reflection artifacts compared to learned world-model rendering."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["MetaDrive Closed-Loop Unit Tests (24 lane-center + 20 lane-change scenarios)", "1,500-Segment Holdout Off-Policy MAE & Pose Net Audit", "Real-World openpilot Field Study (~2 months, 500 users, >87k trips)"],
+      "key_insights": [
+        "Off-policy BC achieves the lowest holdout trajectory MAE (0.361) yet fails miserably in closed-loop MetaDrive (5/24 lane center, 8/20 lane change)—proving open-loop MAE misleads.",
+        "Both on-policy simulators solve MetaDrive closed-loop tests (World Model: 24/24 lane center, 19/20 lane change; Reprojective: 24/24, 20/20) with zero handcrafted driving rules.",
+        "In 2-month real-world openpilot deployment across 500 users, the World Model policy outperformed Reprojective simulation in engagement: 52.49% vs 48.10% distance (29.92% vs 27.63% time)."
+      ],
+      "table": {
+        "caption": "Closed-Loop MetaDrive, Off-Policy MAE & Real-World openpilot Field Results (Tables 2 & 3)",
+        "headers": ["Training Method", "MetaDrive Lane Center ↑", "MetaDrive Lane Change ↑", "Off-Policy MAE ↓", "Field Engaged Time ↑", "Field Engaged Dist. ↑"],
+        "rows": [
+          ["Off-Policy BC", "5 / 24", "8 / 20", "0.361", "-", "-"],
+          ["Reprojective On-Policy", "24 / 24", "20 / 20", "0.369", "27.63% (47,047 trips)", "48.10%"],
+          ["World Model On-Policy", "24 / 24", "19 / 20", "0.394", "29.92% (40,026 trips)", "52.49%"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First public demonstration of an end-to-end ADAS policy trained inside a learned world model and deployed across tens of thousands of real consumer driving trips.",
+        "Future Anchoring cleanly solves the offline recovery-supervision problem without handcrafted rule planners or brittle reward shaping.",
+        "Simple ~700-bit Gaussian information bottleneck effectively suppresses simulator-artifact shortcut learning during sim-to-real transfer."
+      ],
+      "limitations": [
+        "Field deployment controlled lateral steering only, leaving longitudinal control to classical radar-based Adaptive Cruise Control (ACC).",
+        "World model operated at low 128x256 / 5 Hz resolution and slightly under-simulated forced +/-0.5 m lateral deviations.",
+        "Still optimizes step-wise imitation of the World Model Plan Head rather than multi-step RL for long-horizon actuation noise (later upgraded in openpilot 0.11.2)."
+      ],
+      "engineering_verdict": "Foundational production blueprint for fleet-scale world-model training: pair future-anchored DiT rollouts with vehicle-dynamics randomization and an explicit feature information bottleneck to prevent sim-artifact cheating.",
+      "discussion_question": "When scaling from step-wise Plan Head distillation to full multi-step RL inside a future-anchored world model, how do you preserve recovery pressure without biasing against safer alternative maneuvers?"
+    }
+  }
+}

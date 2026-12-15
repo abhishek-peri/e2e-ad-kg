@@ -335,23 +335,47 @@ def harvest_rss(
             entries.append((title, link, pub, desc))
 
         for title, link, pub_str, desc in entries:
-            norm_link = link.rstrip("/")
+            # Social RSS feeds (e.g. Bluesky) often omit <title> and put the post in <description>.
+            raw_title = (title or "").strip()
+            if not raw_title and desc:
+                first_line = re.sub(r"<[^>]+>", " ", desc).strip().splitlines()[0]
+                raw_title = re.sub(r"\s+", " ", first_line)[:120].strip()
+
+            # Prefer canonical embedded paper/blog link from social posts when present
+            canonical_link = link.strip()
+            c_arxiv_id = ""
+            if "bsky.app/" in canonical_link and desc:
+                found_urls = re.findall(r"https://[^\s<>\"')]+", desc)
+                for fu in found_urls:
+                    fu_clean = fu.rstrip(".,;:!)")
+                    if not is_safe_http_url(fu_clean):
+                        continue
+                    am = re.search(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})", fu_clean)
+                    if am:
+                        c_arxiv_id = am.group(1)
+                        canonical_link = f"https://arxiv.org/abs/{c_arxiv_id}"
+                        break
+                    if any(dom in fu_clean for dom in ("kesai.eu/", "substack.com/", "blog.comma.ai/", "github.com/", "nvidia.com/", "waymo.com/", "wayve.ai/")):
+                        canonical_link = fu_clean
+                        break
+
+            norm_link = canonical_link.rstrip("/")
             if not norm_link or not is_safe_http_url(norm_link) or norm_link in known_urls or norm_link in seen_batch:
                 continue
             pub_dt = _parse_feed_date(pub_str)
             if pub_dt and pub_dt < cutoff:
                 continue
-            blob = f"{title} {desc}".lower()
+            blob = f"{raw_title} {desc}".lower()
             if keywords and not any(k in blob for k in keywords):
                 continue
-            clean_title, clean_desc, flagged = _sanitize_candidate_text(title, desc)
+            clean_title, clean_desc, flagged = _sanitize_candidate_text(raw_title, desc)
             seen_batch.add(norm_link)
             results.append({
-                "kind": "blog",
+                "kind": "paper" if c_arxiv_id else "blog",
                 "date": pub_dt.date().isoformat() if pub_dt else dt.date.today().isoformat(),
                 "title": clean_title,
                 "url": norm_link,
-                "arxiv_id": "",
+                "arxiv_id": c_arxiv_id,
                 "source": feed["name"],
                 "stage_hint": _infer_stage_hint(clean_title, clean_desc, "engineering"),
                 "snippet": clean_desc,

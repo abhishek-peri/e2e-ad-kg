@@ -1,0 +1,93 @@
+{
+  "node_id": "blog/comma-openpilot-world-model-rl",
+  "generated_from": "https://blog.comma.ai/0112release/",
+  "slides": {
+    "title": {
+      "title": "comma.ai Engineering: openpilot 0.11.2 — World Model RL & Chestnut",
+      "subtitle": "Scaling to a 383M ConvNeXt-XL policy (55x FLOPs), 4B-param world model (10M segments), and 5-step TD3 residual RL deployed on real cars via chestnut",
+      "guiding_question": "How does comma.ai co-design onboard GPU hardware, a 4B world model, and 5-step TD3 residual RL to ship a 15x larger end-to-end driving policy to consumer vehicles?",
+      "authors": "comma.ai Team",
+      "venue": "comma.ai Engineering Blog",
+      "date": "2026-10-23",
+      "visual_tags": ["openpilot 0.11.2", "ConvNeXt-XL", "4B World Model", "TD3 Residual RL", "chestnut GPU"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real-world ADAS performance in hard braking, lead-car deceleration, and stop-sign handling scales strongly with vision backbone capacity and world-model fidelity.",
+        "Moving from step-wise world-model imitation to multi-step RL lets deployed policies plan around real-world actuation noise and long-horizon tracking error."
+      ],
+      "prior_limitations": [
+        "Embedded mobile compute limited openpilot 0.11.1 to a 26.6M-parameter FastViT-T12 policy (1.69 GFLOPs), bottlenecking perception and planning capacity.",
+        "Imitating a world model's reference action at every timestep ignores future actuation noise—accumulating lateral tracking error even when single-step tracking error looks low.",
+        "Evaluating driving models on vehicles with sluggish or inaccurate controls conflates actuation bugs with ML failures (only Tesla Model 3/Y previously qualified as 'Gold Cars')."
+      ],
+      "key_difference": [
+        "Introduces chestnut (custom USB3-to-PCIe bridge firmware for desktop GPUs) to run a 382.9M-parameter ConvNeXt-XL policy (15x params, 55x FLOPs) trained on 2.5M segments.",
+        "Scales the world model to 4B parameters (10M segments, verified by a pre-run Kaplan scaling law) and switches post-training to ResFiT residual RL powered by 5-step TD3."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Scale the vision encoder to ConvNeXt-XL (383M total params) and the DiT world model to 4B params on 10M segments, then freeze the base policy and learn a 5-step TD3 residual correction deployed over the chestnut GPU bridge.",
+      "inputs": "Full road-camera frames copied over USB3 to chestnut, offline-map-enhanced desire labels, and 10M fleet driving segments for world-model simulation.",
+      "outputs": "Commanded lateral and longitudinal accelerations from a frozen base policy plus bounded residual RL policy, sent directly to Gold Car actuators (Tesla Model 3/Y, VW ID.4).",
+      "modules": [
+        "ConvNeXt-XL Vision Backbone (349.3M params, 80.0 GFLOPs) — ImageNetV2-strong convolutional encoder fine-tuned on 2.5M driving segments (5x vs 500k).",
+        "4B-Parameter DiT World Model — 56 layers, 36 heads, 2304 dim trained on 10.0M segments, matching pre-run scaling law 12.65 * F^(-0.063).",
+        "ResFiT Residual Policy + 5-Step TD3 Critics — freezes pi_base and trains 12.7M-param pi_res with 5-step returns to optimize cumulative episode reward.",
+        "chestnut PCIe-to-USB3 Bridge — reverse-engineered ASM2464PD 8051 firmware (512 kB SRAM DMA, 700 MB/s over 10 Gbit USB3, 12V GPU rail) hosting desktop GPUs like AMD RX 9060.",
+        "Gold Car Controls & Offline-Map Desire Stack — adds VW ID.4 (350 ms lateral response, direct feedforward accel, accel-space curvature limits) + higher-recall turn/exit desire labeling."
+      ],
+      "core_equation": "a_t = pi_base(o_t) + tanh(pi_res(o_t, pi_base(o_t))),   WM Loss ~ 12.65 * F^(-0.063)"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "ResFiT Bounded Residual RL: freezing pi_base preserves safe nominal driving while tanh(pi_res(...)) learns long-horizon corrections that deliberately deviate from per-step world-model targets under actuation noise.",
+        "5-Step TD3 Critics: using 5-step returns cuts the number of bootstrapping hops where Q-value estimation errors accumulate (addressing Q-learning scalability limits).",
+        "World-Model Reference Reward + Smoothness: compares achieved lateral/longitudinal accelerations at each step against accelerations predicted earlier by the world model, plus actor smoothness penalties.",
+        "Pre-Run Scaling Law Prediction: fitting 12.65 * F^(-0.063) on smaller world-model runs accurately predicted the 4B / 10M-segment run's final loss before launch."
+      ],
+      "training_stages": [
+        "Stage 1 — 4B World Model Pre-Training: scale DiT from 34L/1280d/2.5M segments to 56L/2304d/10.0M segments under compute-optimal scaling predictions.",
+        "Stage 2 — Off-Policy Vision + Base Policy Mid-Training: initialize ConvNeXt-XL from pretrained weights and fine-tune on 2.5M segments with offline-map desire labels.",
+        "Stage 3 — Closed-Loop Residual RL Post-Training: freeze pi_base and optimize pi_res via 5-step TD3 inside the 4B world model, then ship pre-compiled ONNX weights."
+      ],
+      "losses": [
+        "Off-policy plan, action, desire, and pose losses on 2.5M segments for ConvNeXt-XL + base temporal policy.",
+        "5-step TD3 critic Bellman loss and actor cumulative world-model acceleration-tracking reward plus steering/acceleration smoothness penalties."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Model Capacity & FLOPs Audit (0.11.1 vs 0.11.2)", "World Model Compute Scaling Law (12.65 * F^-0.063)", "Challenging Scenarios (Hard Braking, Lead Decel, Stop Signs)", "Gold Car Actuation Benchmarks (VW ID.4 vs Tesla Model Y vs Corolla)"],
+      "key_insights": [
+        "Model capacity jumped 14.4x in parameters (26.60M -> 382.91M) and 55.4x in FLOPs (1.69 -> 93.46 GFLOPs), sharply lowering plan, action, desire, and pose losses and boosting hard-braking and stop-sign deceleration accuracy.",
+        "In lane-centering actuation-noise simulations, RL minimizes accumulated squared lateral error far below step-wise world-model imitation by planning ahead for noise.",
+        "VW ID.4 achieves Gold Car status: 350 ms 50% lateral 0.5 Hz sine response (vs 423 ms Model Y), tight feedforward longitudinal tracking without Toyota-style PID hacks, and unified acceleration-space curvature limits; fixing a 0.32%-frame DM rectification bug eliminated ~75% of missed face detections."
+      ],
+      "table": {
+        "caption": "openpilot 0.11.1 Small Model vs. 0.11.2 Chestnut-Class Driving Model Breakdown",
+        "headers": ["Submodule", "0.11.1 Params (M)", "0.11.1 GFLOPs", "0.11.2 Params (M)", "0.11.2 GFLOPs"],
+        "rows": [
+          ["Vision Encoder", "12.004 (fastvit_t12)", "1.599", "349.283 (convnext_xl)", "79.987"],
+          ["Temporal Policy", "6.949", "0.073", "17.263", "6.739"],
+          ["Residual RL Policy (ResFiT)", "-", "-", "12.739", "6.730"],
+          ["Point Policy", "7.642", "0.015", "3.619", "0.007"],
+          ["Total Driving Model", "26.595 (500k segs)", "1.687", "382.905 (2.5M segs)", "93.462 (55x)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "End-to-end vertical integration from custom USB3/PCIe GPU firmware (chestnut) and Gold Car controls up to a 4B world model and 5-step TD3 residual RL.",
+        "Freezing pi_base and bounding pi_res with tanh is a practical, safe production pattern for deploying RL post-training on consumer roads.",
+        "Demonstrates predictive Kaplan-style scaling laws hold cleanly for large-scale driving world models up to 4B parameters and 10M segments."
+      ],
+      "limitations": [
+        "Full chestnut-class driving models require external desktop-class GPU hardware over a tuned 3 m USB3 bridge rather than running natively on stock mobile SoCs.",
+        "Release blog reports qualitative scenario improvements and loss trends rather than standardized public closed-loop benchmark scores (e.g., NAVSIM / Bench2Drive).",
+        "Driver-monitoring post-mortem illustrates extreme data-pipeline fragility: just 0.32% corrupted calibration frames caused ~75% of missed face detections."
+      ],
+      "engineering_verdict": "Strongest real-world blueprint for shipping world-model RL to consumer vehicles: scale the world model predictably, isolate model errors on 'Gold Cars' with accurate actuation, and deploy RL safely as a frozen-base bounded residual policy.",
+      "discussion_question": "As world-model RL policies take over full longitudinal and lateral control in experimental mode, what automated on-car or world-model safety checks are needed before removing legacy acceleration limits?"
+    }
+  }
+}

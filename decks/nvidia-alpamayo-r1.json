@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/nvidia-alpamayo-r1",
+  "generated_from": "https://arxiv.org/html/2511.00088",
+  "slides": {
+    "title": {
+      "title": "Alpamayo-R1: Bridging Reasoning and Action Prediction for Generalizable Autonomous Driving in the Long Tail",
+      "subtitle": "Causally grounded Chain-of-Causation VLA pairing Cosmos-Reason, flow-matching unicycle trajectory decoding, and multi-reward RL for 99 ms urban driving",
+      "guiding_question": "How can a reasoning VLA couple causally grounded explanations with dynamically feasible real-time trajectory generation to generalize to safety-critical long-tail driving?",
+      "authors": "NVIDIA (Yan Wang, Wenjie Luo, Junjie Bai, Yulong Cao, ..., Boris Ivanovic, Marco Pavone)",
+      "venue": "arXiv 2025",
+      "date": "2025-10-30",
+      "visual_tags": ["Reasoning VLA", "Chain of Causation", "Flow Matching", "RL Post-Training", "99 ms On-Vehicle"]
+    },
+    "motivation": {
+      "why_important": [
+        "Imitation-learned E2E driving models scale well on routine driving but remain brittle in rare, safety-critical long-tail scenarios where supervision is sparse.",
+        "Explicit causal reasoning lets driving policies evaluate counterfactuals, expose interpretable rationales, and leverage verifiable rewards during RL post-training."
+      ],
+      "prior_limitations": [
+        "Reactive VLAs lack explicit reasoning, struggling on ambiguous or compositional long-horizon edge cases.",
+        "Existing AV CoT datasets suffer from vague descriptions, superficial commentary (e.g., sunny weather), and causal confusion from leaking future frames during labeling.",
+        "Autoregressively decoding raw (x, y) waypoints as text tokens is slow, sensitive to sensor noise, and ignores vehicle kinematics."
+      ],
+      "key_difference": [
+        "Introduces structured Chain-of-Causation (CoC) supervision that binds observable history-only critical factors to a closed set of longitudinal and lateral driving decisions.",
+        "Combines Cosmos-Reason with a flow-matching unicycle-dynamics action expert and multi-reward RL optimizing reasoning quality, reasoning-action consistency, and safety."
+      ],
+      "figure": {
+        "path": "assets/decks/nvidia-alpamayo-r1/fig_4.jpg",
+        "caption": "Fig. 2 — Failure modes in existing AV reasoning datasets: vague behavior descriptions, superficial context, and future-leaking causal confusion."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Alpamayo-R1 feeds multi-camera images, egomotion history, and optional navigation commands into Cosmos-Reason to generate structured CoC reasoning traces and decode 6.4 s unicycle-dynamics trajectories via a flow-matching action expert.",
+      "inputs": "Multi-camera, multi-timestep RGB observations (2 s history), historical egomotion, and optional routing/text commands.",
+      "outputs": "Structured Chain-of-Causation (CoC) reasoning trace, meta-actions, and 6.4 s future ego trajectory (64 waypoints at 10 Hz) mapped from unicycle acceleration and curvature controls.",
+      "modules": [
+        "Cosmos-Reason VLM Backbone — Physical AI VLM post-trained on 3.7M Physical AI VQA, 24.7K driving video VQA (with DeepSeek-R1 traces), and 100K driving critical-object samples.",
+        "Modular Vision Tokenizers — Supports default 2x2-downsampled ViT (160 tok/img), 3D Triplane multi-camera tokenizer (3.9x fewer tokens), and Flex video tokenizer (up to 20x compression).",
+        "Unicycle Control Parameterization — Predicts Tikhonov-regularized acceleration and curvature controls a = {(a^i, kappa^i)}_{i=1..64} integrated via Euler unicycle dynamics (Delta T = 0.1 s).",
+        "Flow-Matching Action Expert — Inspired by pi_0.5-KI, pairs discrete VLM control tokens with a continuous flow-matching diffusion decoder for fast, smooth, multi-modal trajectories.",
+        "Hybrid CoC Data Engine — Combines ~10% audited two-stage human labels (0–2 s history isolated from 2–8 s future) with meta-action transition auto-labeling."
+      ],
+      "core_equation": "[o_image, o_egomotion, Reason, tau],   a = {(a^i, kappa^i)}_{i=1}^{64} -> Euler unicycle rollout tau = {(x^i, y^i, theta_yaw^i)}_{i=1}^{64}",
+      "figure": {
+        "path": "assets/decks/nvidia-alpamayo-r1/fig_1.jpg",
+        "caption": "Fig. 1 — Alpamayo-R1 architecture: multi-camera visual tokens and egomotion feed Cosmos-Reason to emit CoC reasoning and flow-matching trajectories."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Structured CoC Protocol: Enforces decision grounding (closed-set longitudinal + lateral decision per keyframe), causal locality (0–2 s history only), and annotation economy (only decision-relevant critical objects, signals, road events, and ODD constraints).",
+        "Reactive & Proactive Keyframe Selection: Anchors reactive CoC samples ~0.5 s prior to maneuver onset and proactive samples across preparation ranges (e.g., lane-change gap searching).",
+        "Dual Action Representation: VLM learns quantized discrete control tokens while a continuous flow-matching action expert decodes smooth trajectories in real time.",
+        "Multi-Reward RL Alignment: Optimizes reasoning quality (r_reason), reasoning-action consistency (r_consistency), and trajectory safety (r_safety) simultaneously."
+      ],
+      "training_stages": [
+        "Stage 1 (Action Modality Injection): Adapts Cosmos-Reason to ingest egomotion and predict quantized discrete control tokens plus continuous flow-matching trajectories.",
+        "Stage 2 (Eliciting Reasoning via SFT): Supervised fine-tuning on hybrid human- and auto-labeled CoC reasoning traces paired with future ego trajectories.",
+        "Stage 3 (RL Post-Training): Applies reinforcement learning with r_reason + r_consistency + r_safety to align generated CoC explanations with safe executed actions."
+      ],
+      "losses": [
+        "Autoregressive Cross-Entropy: Joint next-token supervision over CoC reasoning traces and discrete quantized control tokens.",
+        "Flow-Matching Regression: Continuous velocity-field matching loss for the action expert decoding unicycle controls (a, kappa).",
+        "RL Composite Reward: Combines reasoning grading reward (r_reason), reasoning-action consistency reward (r_consistency), and safety reward (r_safety)."
+      ],
+      "figure": {
+        "path": "assets/decks/nvidia-alpamayo-r1/fig_3.jpg",
+        "caption": "Fig. 5 — Three-stage Alpamayo-R1 training pipeline: (1) Action Modality Injection, (2) CoC SFT to elicit reasoning, and (3) RL-based post-training."
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "NVIDIA Open-Loop & Challenging Long-Tail Driving Suites (minADE_6 @ 3s / 6.4s)",
+        "AlpaSim Closed-Loop Simulation (Close Encounter Rate, Off-Road Rate, AlpaSim Score)",
+        "Lingo-Judge VLM Driving Reasoning Benchmark",
+        "On-Vehicle Urban Road Tests (Real-Time End-to-End Latency)"
+      ],
+      "key_insights": [
+        "CoC reasoning improves challenging-case planning accuracy by up to 12% over trajectory-only baselines (0.5B w/ route minADE_6@6.4s: 0.994 -> 0.868) and cuts closed-loop AlpaSim close encounters by 35% (17.0% -> 11.0%, AlpaSim Score 0.38 -> 0.50).",
+        "RL post-training lifts reasoning quality by +45% (3.1 -> 4.5) and reasoning-action consistency by +37% (0.62 -> 0.85); adding r_safety cuts close encounter rate from 6.9% to 3.7% while improving ADE (2.12m -> 1.94m).",
+        "Flow-matching decoding beats autoregressive waypoints across every axis (minADE_6 0.6440 vs. 0.6811, at-fault AlpaSim Score 1.27 vs. 0.59, accel comfort 97.38% vs. 44.05%, 1.16x faster); scaling 0.5B -> 10B halves close encounters (9.0% -> 4.0%) and doubles AlpaSim Score (0.35 -> 0.72), while on-vehicle tests confirm 99 ms urban latency."
+      ],
+      "table": {
+        "caption": "RL Post-Training Ablation & Decoder / Scaling Highlights (Alpamayo-R1)",
+        "headers": ["Training / Variant", "ADE (m) ↓", "Reasoning ↑", "Consistency ↑", "Close Encounter (%) ↓"],
+        "rows": [
+          ["SFT (CoC + Traj.)", "2.12", "3.1", "0.62", "6.9"],
+          ["SFT + RL (r_reason)", "2.19", "4.5", "0.53", "5.8"],
+          ["SFT + RL (r_reason + r_consistency)", "1.92", "4.5", "0.85", "6.2"],
+          ["SFT + RL (r_reason + r_consistency + r_safety)", "1.94", "4.4", "0.83", "3.7"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Directly solves the reasoning-planning disconnect via both data discipline (history-locked structured CoC) and explicit consistency + safety RL post-training.",
+        "Proves flow-matching control decoding over unicycle dynamics is strictly superior to autoregressive waypoint tokens in comfort (97.38% vs. 44.05%), closed-loop safety, and speed.",
+        "Demonstrates practical deployability with 99 ms on-vehicle urban latency, 20x Flex token compression with -2% relative minADE_6, and open model weights (Alpamayo-R1-10B) plus inference code."
+      ],
+      "limitations": [
+        "High-quality CoC supervision still requires ~10% two-stage human annotation with 10–20% dedicated auditing and rule-based keyframe triggers.",
+        "Closed-loop evaluations are reported primarily on NVIDIA's AlpaSim scenarios rather than standardized public leaderboards like Bench2Drive or NAVSIM.",
+        "Optimization of r_reason alone hurts consistency (0.62 -> 0.53) and ADE (2.12m -> 2.19m), highlighting careful multi-reward balancing sensitivity."
+      ],
+      "engineering_verdict": "Blueprint production architecture for reasoning VLAs: pair a Physical AI VLM backbone with history-locked causal CoC data, continuous flow-matching control decoding, and multi-reward RL consistency/safety alignment.",
+      "discussion_question": "When r_reason alone degrades reasoning-action consistency and trajectory accuracy, how can teams design scalable, tamper-proof consistency verifiers for rare long-tail maneuvers beyond fixed closed-set decision taxonomies?"
+    }
+  }
+}

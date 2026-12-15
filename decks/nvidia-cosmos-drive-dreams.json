@@ -1,0 +1,113 @@
+{
+  "node_id": "paper/nvidia-cosmos-drive-dreams",
+  "generated_from": "https://arxiv.org/html/2506.09042",
+  "slides": {
+    "title": {
+      "title": "Cosmos-Drive-Dreams: Scalable Synthetic Driving Data Generation with World Foundation Models",
+      "subtitle": "Driving-specialized Cosmos-1 7B model suite and 4-step SDG pipeline for multi-view video, LiDAR, and long-tail AV training",
+      "guiding_question": "Can driving-specialized World Foundation Models generate layout-faithful multi-view videos and LiDAR point clouds that measurably improve real-world 3D perception and driving policy learning?",
+      "authors": "Xuanchi Ren, Yifan Lu, Tianshi Cao, Ruiyuan Gao, ..., Laura Leal-Taixe, Mike Chen, Sanja Fidler, Huan Ling (NVIDIA)",
+      "venue": "arXiv 2025",
+      "date": "2025-06-10",
+      "visual_tags": ["World Foundation Model", "Synthetic Data Engine", "HDMap ControlNet", "6-View & LiDAR Gen", "VLM Rejection Sampling"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autonomous driving perception and policy stacks are intensely data-hungry, yet collecting and labeling rare corner cases (extreme weather, erratic agents, VRUs) is slow and costly.",
+        "Amplifying existing real-world or unlabeled footage into diverse, physically plausible multi-sensor variations multiplies training leverage on safety-critical long-tail splits."
+      ],
+      "prior_limitations": [
+        "Physics-based simulators (CARLA, Unreal) offer layout control but suffer from photorealism gaps and heavy manual asset engineering.",
+        "Neural reconstruction methods (NeRF/3DGS) render photorealistic novel views but stay tied to captured weather, lighting, and observed scene content.",
+        "General-purpose video generators lack precise 3D geometry alignment, multi-camera consistency, LiDAR modality support, and automated artifact filtering."
+      ],
+      "key_difference": [
+        "Specializes NVIDIA Cosmos-1 7B WFM into a full AV suite covering HDMap/LiDAR-controlled synthesis, 1-to-6 view expansion, in-the-wild autolabeling, and sensor-accurate LiDAR generation.",
+        "Wraps generation in an automated LLM prompt-rewriting and VLM rejection-sampling data flywheel validated across 3D lane detection, 3D object detection, LiDAR detection, and policy learning."
+      ],
+      "figure": {
+        "path": "assets/decks/nvidia-cosmos-drive-dreams/fig_1.jpg",
+        "caption": "Fig. 1 — Autonomous Vehicle Data Flywheel powered by Cosmos-Drive-Dreams alongside synchronized multi-view RGB and LiDAR synthesis."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Cosmos-Drive-Dreams renders HDMap/3D-cuboid control videos (from labels or in-the-wild RGB), rewrites prompts across 7 weather/lighting regimes, synthesizes 6-view video and LiDAR via Cosmos-Drive 7B models, and filters artifacts with a VLM.",
+      "inputs": "Structured HDMaps + 3D actor cuboids (or raw in-the-wild driving RGB videos) and initial scene text captions.",
+      "outputs": "VLM-filtered 7x augmented 704x1280 frontal videos (121 frames @ 30 FPS), 6-camera 576x1024 multi-view clips (57 frames), and weather-aware 128-beam LiDAR point clouds.",
+      "modules": [
+        "Cosmos-7B-Annotate-Sample-AV — Infers HDMaps, 3D cuboids, and LiDAR-style depth from unlabeled in-the-wild RGB videos using trainable modality context embeddings.",
+        "LLM Prompt Rewriter (Qwen2.5-7B-Instruct) — Rewrites base captions across 7 target conditions (golden-hour, morning, night, rainy, snowy, sunny, foggy) while preserving road layout.",
+        "Cosmos-Transfer1-7B-Sample-AV — Frozen-base DiT with HDMap and optional LiDAR ControlNet branches synthesizing layout-aligned single-view driving videos.",
+        "Cosmos-7B-Single2Multiview-Sample-AV — Expands frontal video into 5 additional synchronized camera views via clean conditioning tokens and joint multi-view DiT self-attention.",
+        "Cosmos-7B-LiDAR-GEN & VLM Rejection Filter — Generates sensor-accurate spherical range-map LiDAR; Qwen2.5-VL-7B-Instruct automatically discards ~3% artifacted clips."
+      ],
+      "core_equation": "r = sqrt(x^2 + y^2 + z^2),   phi = atan2(y, x),   theta = arcsin(z / r)   (128-beam motion-uncompensated LiDAR range map)",
+      "figure": {
+        "path": "assets/decks/nvidia-cosmos-drive-dreams/fig_2.jpg",
+        "caption": "Fig. 2 — Four-step Cosmos-Drive-Dreams pipeline: (1) HDMap rendering, (2) prompt rewriting + single-view synthesis, (3) 6-view expansion, (4) VLM rejection sampling."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Modality-Specific Cross-Attention for Autolabeling: Replaces text tokens with trainable modality context embeddings to predict HDMap and LiDAR depth from raw internet RGB videos.",
+        "Joint-Attention Single-to-Multiview Expansion: Concatenates clean input-view tokens with noisy target-view tokens plus view indicators; trains on 1 input + 3 sampled output views and infers all 5 simultaneously.",
+        "Physics-Aware LiDAR Range-Map Modeling: Reverses 10 Hz motion compensation using 128-beam non-uniform elevation and zig-zag azimuth timing profiles, float32 tokenizer precision, and 4x row repetition to eliminate ghost pixels.",
+        "Automated Quality Gate & Controllable Mixing: Qwen2.5-VL-7B flags temporal/shape glitches (~3% rejected), and downstream training mixes synthetic data via epoch sampling ratio R_s2r."
+      ],
+      "training_stages": [
+        "Base AV Post-Training: Fine-tunes Cosmos-7B-Text2World on RDS (3.6M 20 s 6-view clips, ~20,000h) for 140k steps (BS 64, lr 1.5e-5) into single- and multi-view AV WFMs.",
+        "Specialized Suite Fine-Tuning (RDS-HQ, 750h 30 FPS): Trains Transfer1 HDMap/LiDAR ControlNets (25k steps, frozen base), Single2Multiview (30k base on 2,000h + 20k ControlNet), Annotate (30k steps), and LiDAR-GEN.",
+        "Downstream Co-Training: Trains LATR (3D lanes), BEVFormer (3D boxes), Transfusion-LiDAR + JiSAM (LiDAR detection), and transformer trajectory policies across R_s2r in [0.5, 3.0]."
+      ],
+      "losses": [
+        "Video Diffusion / ControlNet Objectives: Standard Cosmos-1 DiT diffusion training with frozen base weights for HDMap/LiDAR ControlNet branches.",
+        "LiDAR Tokenizer & Diffusion: Float32 range-map tokenizer fine-tuning with 2nd-98th percentile normalization to [-1, 1], cast to bfloat16 for diffusion."
+      ],
+      "figure": {
+        "path": "assets/decks/nvidia-cosmos-drive-dreams/fig_3.jpg",
+        "caption": "Fig. 3 — Cosmos-Drive 7B model suite specialized from Cosmos-1 WFM for layout control, multi-view expansion, in-the-wild autolabeling, and LiDAR synthesis."
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "Waymo Open Dataset & RDS-HQ (3D Lane Detection via LATR; 3D Object Detection via BEVFormer)",
+        "RDS-HQ 1k/2k LiDAR 3D Object Detection (Transfusion-LiDAR)",
+        "RDS-Bench[Policy] & RDS-Bench[VRU/left] Trajectory Policy Learning (5 s minADE)"
+      ],
+      "key_insights": [
+        "3D Lane Detection (LATR): Cosmos-Drive-Dreams improves F1 by +10.4% (rainy), +9.4% (foggy), and +6.4% overall over real-only baselines (beating Albumentations), still delivering +2.4% foggy F1 at 20k real clips.",
+        "3D Object Detection (BEVFormer): Lifts RDS-HQ (2k) vehicle LET-AP from 0.299 to 0.337 (rainy 0.280 -> 0.323, foggy 0.265 -> 0.308) and multi-view LET-AP from 0.459 to 0.489; 1k human-labeled clips + SDG matches ~93k human-labeled clips.",
+        "Policy Learning & Targeted Mining: Cuts 5 s minADE at every real-data scale (30k: 1.307 -> 1.183; 135k: 1.026 -> 0.976; 39k+SDG matches 60k real), and <=2% targeted unlabeled VRU/left-turn SDG cuts VRU minADE 0.774 -> 0.692 and left-turn 1.269 -> 1.186."
+      ],
+      "table": {
+        "caption": "BEVFormer 3D Object Detection (LET-AP ↑) & Policy Learning (5 s minADE ↓) with Cosmos-Drive-Dreams",
+        "headers": ["Task / Split", "w/o SDG (Real Only)", "R_s2r = 0.5", "R_s2r = 1.0 (or 3.0 Policy)"],
+        "rows": [
+          ["Waymo 3D Det (All / Night LET-AP ↑)", "0.625 / 0.580", "0.634 / 0.599", "0.627 / 0.598"],
+          ["RDS-HQ 2k 3D Det (All / Rainy / Foggy LET-AP ↑)", "0.299 / 0.280 / 0.265", "0.332 / 0.316 / 0.305", "0.337 / 0.323 / 0.308"],
+          ["RDS-HQ 2k MV 3D Det (All / Rainy / Night LET-AP ↑)", "0.459 / 0.432 / 0.448", "0.477 / 0.456 / 0.460", "0.489 / 0.468 / 0.478"],
+          ["Policy Learning 30k / 135k (minADE ↓, R_s2r=3.0)", "1.307 / 1.026", "1.226 / 0.986", "1.183 / 0.976"],
+          ["Targeted VRU / Left-Turn (minADE ↓, <=2% SDG)", "0.774 / 1.269", "0.750 / 1.265 (0.7%)", "0.692 / 1.186 (2.0%)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/nvidia-cosmos-drive-dreams/fig_4.jpg",
+        "caption": "Fig. 5 — Cosmos-Transfer1-7B-Sample-AV synthesizes diverse weather and surreal corner cases (rain, fire-engulfed street) from the exact same HDMap."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "End-to-end proof that generative world-model synthetic data improves real-world 3D lane, camera 3D box, LiDAR 3D box, and trajectory policy models—even at 20k–135k real-clip scale.",
+        "In-the-wild autolabeling (Cosmos-7B-Annotate) unlocks targeted long-tail augmentation from unlabeled driving footage without manual HDMap annotation.",
+        "Open-sources the Cosmos-Drive models, SDG toolkit, and RDS-HQ synthetic dataset through NVIDIA's Cosmos platform."
+      ],
+      "limitations": [
+        "Offline bidirectional generation (121-frame single-view, 57-frame multi-view) cannot run as a real-time interactive closed-loop simulator (later solved by OmniDreams).",
+        "Downstream policy evaluation uses a simplified open-loop non-route-conditioned model scored by 5 s minADE rather than closed-loop interactive metrics.",
+        "Some specialized models (Annotate and LiDAR-GEN) were listed as under review at release time, and cross-dataset transfer still benefited from per-dataset Transfer1 fine-tuning on Waymo."
+      ],
+      "engineering_verdict": "High-leverage pre/mid-training data engine for AV perception and policy teams: combine layout-locked HDMap ControlNets, LLM weather/lighting rewriting, and automated VLM rejection sampling to multiply rare-scenario coverage.",
+      "discussion_question": "Since <=2% targeted synthetic data yields dramatic VRU and left-turn gains without hurting general driving, how should AV data engines automatically close the loop from policy failure mining to prompt-rewritten SDG generation?"
+    }
+  }
+}

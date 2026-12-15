@@ -1,0 +1,92 @@
+{
+  "node_id": "blog/kesai-opengigaflow",
+  "generated_from": "https://kesai.eu/blog/2026-12-03-opengigaflow/",
+  "slides": {
+    "title": {
+      "title": "KE:SAI Engineering: OpenGigaflow & OpenGigaflow C++",
+      "subtitle": "Open-source self-play RL at 41.3M agent steps/s—training zero-shot near-SOTA driving planners in 2h 13m on 8 Blackwell GPUs or <1 day on 1 RTX 5090",
+      "guiding_question": "How can custom C++/CUDA kernels, FP8 Blackwell math, and the Muon optimizer shrink trillion-step zero-shot self-play driving RL by 100x onto a single desktop GPU?",
+      "authors": "Valentin Charraut, Bernhard Jaeger, Victor Bares, Waël Doulazmi, Aditya Gupta, Riccardo Savorgnan, Yvonne Wu, Pragnay Mandavilli, Thibault Buhet, Andreas Geiger, Eugene Vinitsky (Valeo, KE:SAI, NYU EMERGE)",
+      "venue": "KE:SAI Engineering Blog",
+      "date": "2026-12-03",
+      "visual_tags": ["OpenGigaflow", "Self-Play RL", "C++/CUDA Kernels", "Muon Optimizer", "Zero-Shot Planning"]
+    },
+    "motivation": {
+      "why_important": [
+        "Apple's GIGAFLOW proved that pure synthetic multi-agent self-play RL produces zero-shot generalist planners without human data, promising a scalable path to the long tail.",
+        "Bringing 1T-step self-play from cluster-scale closed codebases down to open-source desktop GPUs unlocks rapid community iteration for motion planning and E2E teacher distillation."
+      ],
+      "prior_limitations": [
+        "Neither GIGAFLOW nor closed industry reproductions (TerraZero, DriveZero) released open-source code or pre-trained weights matching zero-shot benchmark performance.",
+        "Prior open-source simulators (GPUDrive at 22K steps/s, Waymax at 319K, PufferDrive at 745K) lacked the throughput and recipe fidelity needed for trillion-step generalization.",
+        "Standard Python/PyTorch RL loops took ~10 days on 8x A100 GPUs (GIGAFLOW) or 25.5 hours on 8x RTX PRO 6000 GPUs (Python OpenGigaflow)."
+      ],
+      "key_difference": [
+        "Releases full open-source environments, training code, and zero-shot models trained on synthetic CARLA towns that drive ~680,000 km (~3 simulated years) between self-play infractions.",
+        "Rewrites the entire trainer in zero-Python C++ and custom CUDA kernels (OpenGigaflow C++), pairing FP8 tensor cores and a shared actor-critic backbone with Muon + AdamW for a ~12x speedup over Python (~100x over GIGAFLOW)."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Scale multi-agent synthetic self-play PPO of a 3.8M-parameter memoryless network to 41.3M steps/s via a zero-Python C++/CUDA engine and Muon+AdamW, optionally mixing 20% real log replay for top real-world scores.",
+      "inputs": "Vectorized post-perceptual box-world scene state (road edges, stop lines, traffic lights, 50–150 concurrent agents, next route goals) in synthetic CARLA towns (plus optional nuPlan/NuRec log replay).",
+      "outputs": "Zero-shot generalist motion planning policy (3.8M-param permutation-invariant network) ready for direct planning, fine-tuning, or distillation into sensor-based E2E drivers.",
+      "modules": [
+        "C Multi-Agent Traffic Simulator — simulates 50–150 chaotic self-play agents across CARLA towns without Python overhead.",
+        "Zero-PyTorch C++/CUDA RL Engine — custom CUDA kernels for rollouts, forward/backward gradient computation, PPO updates, and optimizers.",
+        "Compact 3.8M Permutation-Invariant Policy — memoryless shared actor-critic backbone using ReLU, RMSNorm, bf16 output heads, and Blackwell FP8 matrix products.",
+        "Muon + AdamW Sample-Efficient Optimizer — reaches AdamW's 1T-sample return in 300B samples (3.3x fewer) and +10% higher return at 1T samples.",
+        "Hybrid Recorded-Drive Replay Mixer — combines 300B synthetic self-play steps with 75B replayed nuPlan (90%) and NuRec (10%) episodes."
+      ],
+      "core_equation": "Total Speedup = 25h 30m (Python, 1T) -> 6h 47m (C++/CUDA 41.3M steps/s) -> 2h 13m (Muon+AdamW, 300B) = ~12x (100x vs GIGAFLOW)"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Step-by-Step C++/CUDA Throughput Stack (8x RTX PRO 6000): C++/CUDA rewrite (x1.32 -> 14.4M steps/s, identical 5.91 return) + ReLU/RMSNorm (x1.10) + bf16 heads (x1.06) + shared actor-critic backbone (x1.37 -> 23.0M) + FP8 matmuls (x1.15) + faster kernels/sim (x1.55 -> 41.3M steps/s).",
+        "Muon + AdamW 3.3x Sample Efficiency: achieves 5.68 return at 300B samples (matching AdamW's 5.67 at 1T) and reaches 6.27 (+10%) at 1T samples.",
+        "Consumer Desktop Training Parity: on 1x RTX 5090 + Ryzen 9 9950X (half per-GPU rollout/minibatch size), trains 300B samples in 22h 34m at 3.7M steps/s, matching 8-GPU final return (5.69 vs 5.66).",
+        "20% Real-Data Calibration: mixing 75B replayed nuPlan/NuRec samples with 300B self-play preserves synthetic robustness while aligning behavior with human-traffic benchmarks."
+      ],
+      "training_stages": [
+        "Stage 1 — Pure Synthetic Zero-Shot Self-Play: train 3.8M-param shared policy across 8 CARLA towns for 300B (Muon+AdamW) or 1T (AdamW) steps with zero human driving data.",
+        "Stage 2 — Optional Hybrid Real-Log Augmentation: co-train on 300B self-play + 75B replayed nuPlan/NuRec episodes to maximize real-world closed-loop benchmarks (or distill into E2E vision policies)."
+      ],
+      "losses": [
+        "On-policy PPO with direct custom CUDA backward kernels and shared actor-critic gradients, optimized via Muon (hidden layers) + AdamW with full-horizon LR decay."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Simulator Throughput (Agent Steps/s)", "nuPlan Val14 Closed-Loop (Reactive & Non-Reactive CLS)", "CARLA longest6 v1 & v2 Driving Score (DS)", "AlpaSim Closed-Loop Score"],
+      "key_insights": [
+        "Zero-shot OpenGigaflow 1.0.0 (zero human data) scores 91.8 reactive / 87.5 non-reactive CLS on nuPlan Val14 and 90 +/- 4 (v1) / 61 +/- 5 (v2) on CARLA longest6—approaching closed GIGAFLOW (93.8 / 92 +/- 2) and beating IL Diffusion Planner (82.7 reactive).",
+        "OpenGigaflow C++ peaks at 41.3M agent steps/s on 8x RTX PRO 6000 (vs 10.5M Python, 2.8M TerraZero, 1.22M GIGAFLOW, 745K PufferDrive) and cuts full training from 25h 30m to 2h 13m.",
+        "Adding 75B replayed nuPlan/NuRec steps to 300B self-play lifts nuPlan reactive 91.8 -> 93.8, non-reactive 87.5 -> 93.1, CARLA longest6 v2 61 -> 66, and AlpaSim 86.3 -> 93.4."
+      ],
+      "table": {
+        "caption": "Zero-Shot & Hybrid Real-Data Planning Performance (Table 1 & Fig. 9)",
+        "headers": ["Method", "Zero-Shot / Open", "nuPlan R CLS ↑", "nuPlan NR CLS ↑", "CARLA l6 v2 DS ↑", "AlpaSim ↑"],
+        "rows": [
+          ["Diffusion Planner (IL)", "No / Yes", "82.7", "89.6", "-", "-"],
+          ["CaRL (RL, tuned)", "No / Yes", "93.1", "93.9", "64 ± 2", "-"],
+          ["GIGAFLOW (RL)", "Yes / No", "93.8", "-", "-", "-"],
+          ["TerraZero (RL)", "No / No", "94.2", "-", "-", "-"],
+          ["OpenGigaflow 1.0.0 (Self-Play)", "Yes / Yes", "91.8", "87.5", "61 ± 5", "86.3"],
+          ["OpenGigaflow C++ (+75B Real)", "No / Yes", "93.8", "93.1", "66", "93.4"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Breaks the closed-source barrier for GIGAFLOW-class zero-shot self-play and democratizes 300B-step training to a single RTX 5090 gaming PC (<23 hours).",
+        "Clean ablation of systems + algorithmic speedups shows C++/CUDA kernel engineering (4x throughput) and Muon+AdamW (3.3x sample efficiency) compound multiplicatively (~12x total).",
+        "Provides a ready-to-use high-competence teacher policy for distilling sensor-based E2E driving models."
+      ],
+      "limitations": [
+        "Agents are post-perceptual box-world planners without memory or raw camera perception; full E2E driving still requires perception integration or teacher distillation.",
+        "Pure self-play agents still exhibit occasional odd behaviors and lag slightly on non-reactive log replay (87.5) until calibrated with recorded human drives (93.1).",
+        "Hand-written PyTorch-free CUDA backward kernels raise maintenance effort when experimenting with complex transformer or recurrent architectures."
+      ],
+      "engineering_verdict": "Milestone systems engineering blueprint for AV RL: eliminating Python/PyTorch dispatch overhead and switching hidden layers to Muon turns trillion-step multi-agent self-play from a cluster-week ordeal into an afternoon iteration loop.",
+      "discussion_question": "Now that a 3.8M-param zero-shot self-play teacher trains in 2 hours, what is the cleanest distillation recipe (e.g., Pisco Sour vs. online DAgger) to transfer its long-tail recovery skills into a vision-only E2E driver?"
+    }
+  }
+}

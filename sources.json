@@ -63,6 +63,54 @@
       "url": "https://huggingface.co/blog/feed.xml",
       "org": null,
       "keywords": ["robotics", "vla", "world model", "grpo", "post-training", "diffusion", "autonomous", "driving", "lerobot"]
+    },
+    {
+      "name": "KE:SAI Social Feed (Bluesky)",
+      "url": "https://bsky.app/profile/kesai.eu/rss",
+      "org": "org/kesai",
+      "keywords": ["driving", "world model", "self-play", "gigaflow", "123d", "alpasim", "rl", "post-training", "teacher", "navsim", "pisco", "flexfuser", "causality", "release"]
+    },
+    {
+      "name": "KE:SAI py123d Releases",
+      "url": "https://github.com/kesai-labs/py123d/releases.atom",
+      "org": "org/kesai",
+      "keywords": ["release", "v0", "v1", "123d", "garage", "dataset", "driving"]
+    },
+    {
+      "name": "Kashyap Chitta Substack (KE:SAI CTO)",
+      "url": "https://kashyap7x.substack.com/feed",
+      "org": "org/kesai",
+      "keywords": ["driving", "world model", "causality", "autonomous", "rl", "simulation", "e2e"]
+    },
+    {
+      "name": "comma.ai Engineering Blog",
+      "url": "https://blog.comma.ai/feed.xml",
+      "org": "org/comma-ai",
+      "keywords": ["openpilot", "world model", "driving", "ml", "rl", "reinforcement", "chestnut", "simulator", "end-to-end", "bugs", "model"]
+    },
+    {
+      "name": "comma.ai openpilot Releases",
+      "url": "https://github.com/commaai/openpilot/releases.atom",
+      "org": "org/comma-ai",
+      "keywords": ["openpilot", "model", "world", "driving", "rl", "release", "0."]
+    },
+    {
+      "name": "NVIDIA AlpaSim Releases",
+      "url": "https://github.com/NVlabs/alpasim/releases.atom",
+      "org": "org/nvidia",
+      "keywords": ["alpasim", "release", "sim", "driving", "v0", "v1"]
+    },
+    {
+      "name": "OpenDriveLab Social Feed (Bluesky)",
+      "url": "https://bsky.app/profile/opendrivelab.bsky.social/rss",
+      "org": "org/opendrivelab",
+      "keywords": ["driving", "world", "vla", "rl", "autonomous", "e2e", "sim", "arxiv", "paper", "release"]
+    },
+    {
+      "name": "Andreas Geiger Social Feed (Bluesky)",
+      "url": "https://bsky.app/profile/andreasgeiger.bsky.social/rss",
+      "org": "org/kesai",
+      "keywords": ["driving", "kesai", "world model", "self-play", "gigaflow", "123d", "rl", "carl", "autonomous"]
     }
   ]
 }

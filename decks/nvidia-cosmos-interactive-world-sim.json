@@ -1,0 +1,76 @@
+{
+  "node_id": "paper/nvidia-cosmos-interactive-world-sim",
+  "generated_from": "https://arxiv.org/abs/2611.06627",
+  "slides": {
+    "title": {
+      "title": "Interactive World Simulation with Cosmos for Physical AI",
+      "subtitle": "Shared NVIDIA framework adapting Cosmos world foundation models for real-time interactive Physical AI and multi-view AV simulation",
+      "guiding_question": "How can a single Cosmos-based world simulation framework stream real-time interactive visual observations across both direct action-conditioned prediction and external-simulator state rendering?",
+      "authors": "NVIDIA (Anis Ahmad, Jon Allen, Malik Aqeel Anwar, ..., Ming-Yu Liu, ..., Rick Zhuang)",
+      "venue": "arXiv 2026",
+      "date": "2026-11-04",
+      "visual_tags": ["Cosmos WFM", "Interactive Simulation", "Physical AI", "Multi-View AV", "Abstract-Grounded Brief"]
+    },
+    "motivation": {
+      "why_important": [
+        "Training and evaluating embodied Physical AI agents—including autonomous vehicles and robots—requires virtual environments that continuously react to agent actions in real time.",
+        "A shared interactive world-simulation foundation avoids rebuilding separate neural rendering pipelines for navigation, manipulation, controllable transfer, and multi-view driving."
+      ],
+      "prior_limitations": [
+        "Offline video world foundation models generate static clips rather than streaming visual observations interactively in response to live user or policy actions.",
+        "Pure neural action predictors and external-physics simulators have typically been developed as separate silos rather than unified under one shared Physical AI framework."
+      ],
+      "key_difference": [
+        "Adapts NVIDIA Cosmos world foundation models into a shared real-time interactive simulation framework streaming observations from actions and scene controls.",
+        "Unifies two simulation modes in one framework: direct visual prediction of action consequences and neural rendering from physical state maintained by an external simulator."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "A shared framework adapting Cosmos world foundation models to stream real-time visual observations in response to agent actions, scene controls, or external-simulator physical states across Physical AI domains.",
+      "inputs": "Agent actions, scene controls, and (in hybrid mode) evolving physical world state maintained by an external simulator.",
+      "outputs": "Real-time streamed visual observations—including synchronized multi-view autonomous vehicle camera feeds—reflecting evolving virtual environments.",
+      "modules": [
+        "Cosmos World Foundation Model Backbone — Provides shared physical-world visual priors adapted for real-time interactive streaming.",
+        "Action-Conditioned Visual Predictor — Streams predicted visual consequences directly in response to user or embodied-agent actions (e.g., camera navigation and robot manipulation).",
+        "External-Simulator State Renderer — Generates photorealistic visual observations conditioned on physical state maintained by an external simulator (e.g., controllable video transfer and multi-view AV simulation).",
+        "Open Interactive Simulation Stack — Releases code, model checkpoints, and project resources as a shared foundation for Physical AI training and evaluation."
+      ]
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Streaming Interactive Conditioning: Continuously conditions Cosmos generation on incoming actions and scene controls so users and embodied policies interact with an evolving environment.",
+        "Dual-Mode World Simulation: Supports end-to-end neural action-to-video prediction alongside hybrid neural rendering decoupled from an external physics/state simulator.",
+        "Cross-Embodiment Shared Foundation: Reuses the same Cosmos adaptation paradigm across camera navigation, robot manipulation, controllable video transfer, and multi-view AV simulation."
+      ],
+      "training_stages": [
+        "Cosmos Pre-Trained Foundation: Starts from NVIDIA Cosmos world foundation models trained for Physical AI.",
+        "Interactive Domain Adaptation: Adapts Cosmos models for real-time interactive streaming across action-conditioned and external-simulator-conditioned Physical AI setups."
+      ]
+    },
+    "experiments": {
+      "benchmarks": [
+        "Camera Navigation (Action-Conditioned Interactive Simulation)",
+        "Robot Manipulation (Embodied Action-Conditioned Simulation)",
+        "Controllable Video Transfer (Scene-Controlled Visual Synthesis)",
+        "Multi-View Autonomous Vehicle (AV) Simulation (External-State Conditioned Rendering)"
+      ],
+      "key_insights": [
+        "Demonstrates that a single Cosmos-based interactive simulation framework generalizes across four distinct Physical AI modalities: camera navigation, robot manipulation, controllable video transfer, and multi-view AV simulation.",
+        "Validates both fully neural action-to-observation prediction and hybrid rendering driven by an external simulator's physical state under one shared foundation.",
+        "Note: This brief is grounded strictly in the verified arXiv abstract (arXiv:2611.06627, HTML5 unavailable); quantitative metrics and tables require full-PDF extraction."
+      ]
+    },
+    "takeaways": {
+      "strengths": [
+        "Unifies real-time interactive neural world prediction and external-simulator-conditioned multi-view AV rendering under a shared Cosmos foundation.",
+        "Spans both robotics/navigation and multi-view autonomous driving with released code and model checkpoints for community adoption."
+      ],
+      "limitations": [
+        "Grounded strictly in arXiv metadata and abstract because arXiv HTML5 full text was unavailable; detailed latency, fidelity metrics, and ablation tables are not yet extracted.",
+        "Comparative closed-loop AV policy evaluation metrics against standalone simulators (e.g., OmniDreams or 3DGS/NuRec) remain to be documented after full-PDF review."
+      ],
+      "engineering_verdict": "Strategic platform consolidation from NVIDIA: unifying action-conditioned world models and external-simulator neural renderers on Cosmos creates reusable real-time simulation infrastructure across AV and robotics.",
+      "discussion_question": "In production AV closed-loop testing, where should teams draw the boundary between pure action-conditioned neural world prediction versus rendering from an explicit external physics simulator?"
+    }
+  }
+}

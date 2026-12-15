@@ -1,0 +1,97 @@
+{
+  "node_id": "paper/kesai-123d",
+  "generated_from": "https://arxiv.org/html/2605.08084",
+  "slides": {
+    "title": {
+      "title": "123D: Unifying Multi-Modal Autonomous Driving Data at Scale",
+      "subtitle": "Open-source Apache Arrow IPC framework uniting 8 real datasets (~3,400 h, 97k km) + CARLA/L3AD to prove multi-dataset mixing beats single-rig scale",
+      "guiding_question": "Does cross-dataset generalization in 3D detection, RL planning, and end-to-end driving depend more on raw single-dataset volume or on unified multi-source diversity?",
+      "authors": "Daniel Dauner, Long Nguyen, Valentin Charraut, Bastian Berle, Tianyu Li, Jiabao Wang, Changhui Jing, Maximilian Igl, Holger Caesar, Boris Ivanovic, Yiyi Liao, Andreas Geiger, Kashyap Chitta (KE:SAI, Valeo, OpenDriveLab, NVIDIA Research, TU Delft, ZJU)",
+      "venue": "arXiv 2026",
+      "date": "2026-05-08",
+      "visual_tags": ["py123d", "Data Unification", "Apache Arrow IPC", "Cross-Rig Generalization", "Multi-Dataset Mixing"]
+    },
+    "motivation": {
+      "why_important": [
+        "Autonomous driving has amassed massive public sensor corpora (~3,400 h across 8 major releases), yet models are still trained and evaluated on isolated single-dataset splits.",
+        "Real deployments face evolving camera rigs, vehicle platforms, and geographies where re-collecting single-rig data from scratch is impractical."
+      ],
+      "prior_limitations": [
+        "Every driving dataset uses incompatible file layouts, sensor rates, coordinate frames, HD map schemas, label taxonomies, and conflicting Python dependencies.",
+        "Prior cross-dataset tools target narrow sub-tasks (e.g., detection or motion only), hard-code fixed-rate resampling, drop HD maps, or hard-code lossy label mappings at conversion time.",
+        "Training solely on 1,600 h of one diverse dataset (PAI-AV fisheye rig) still collapses below 20% on out-of-distribution closed-loop HUGSIM."
+      ],
+      "key_difference": [
+        "Releases py123d (Apache 2.0): stores every modality at its native rate as memory-mapped Apache Arrow IPC event streams with configurable sync tables, WKB STR-tree HD maps, and access-time label mapping.",
+        "Provides three modular task plugins (detection, OpenGigaflow RL, E2E garage) enabling the first controlled fixed-budget cross-dataset study across all three paradigms."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Convert 8 real driving datasets plus synthetic CARLA/L3AD logs into native-rate memory-mapped Arrow IPC streams and WKB vector maps under one Scene/Map API, powering unified multi-dataset detection, RL, and E2E training.",
+      "inputs": "Heterogeneous raw recordings from nuScenes, WOD-Perception/Motion, AV2-Sensor, PandaSet, KITTI-360, nuPlan, PAI-AV (NCore/NuRec), and CARLA/L3AD (pinhole, fisheye, f-theta cameras, lidar, radar, 3D boxes, traffic lights, HD maps).",
+      "outputs": "Memory-mapped Arrow IPC logs, STR-tree vector maps, Viser 3D visualizations, and multi-dataset models across 3D detection, multi-agent RL, and closed-loop E2E planning.",
+      "modules": [
+        "Dataset Parsers & Arrow IPC Storage — isolate source dependencies, store each modality as a native-rate timestamped Arrow dataframe with optional self-contained JPEG/MP4/Draco/LAZ serialization.",
+        "Configurable Sync Table & Access-Time Taxonomy — supports exact/nearest/windowed cross-modal queries and maps native labels to 11 shared categories on read without losing original annotations.",
+        "Unified Vector Map & Coordinate Layer — enforces ISO 8855 body frame and OpenCV camera frame; indexes WKB Lane/LaneGroup/Intersection polygons with an STR-tree.",
+        "Viser 3D Viewer & Task Plugins — interactive inspection plus py123d_detection (PETR, BEVFormer-S), py123d_flow (OpenGigaflow RL), and py123d_garage (TransFuser-K1 67M, BEVFormer-K1 51M)."
+      ],
+      "figure": {
+        "path": "assets/decks/kesai-123d/fig_1.jpg",
+        "caption": "Fig. 1 — 123D architecture consolidating fragmented multi-modal driving datasets through a unified Arrow IPC format and shared API for sensors, annotations, and HD maps."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Native-Rate Async Streams: keeps camera, lidar, box, and ego streams independent so downstream models can query arbitrary timestamps without destructive conversion-time resampling.",
+        "CARLA/L3AD Synthetic Collection Pipeline: pairs CARLA with the LEAD expert policy (7.3 h, 789 logs, nuScenes camera placement) to probe sim-to-real transfer alongside real datasets.",
+        "Fixed-Budget Diversity vs. Volume Controls: holds sample count and compute fixed (30k frames for Mix-D5 detection, 10B steps for Mix-R3 RL, matched samples/epoch for Mix-E5 E2E) to isolate mixture diversity from dataset size.",
+        "E2E K1 Policies: ResNet-34 front-camera encoders (2 frames 1 s apart) + flow-matching 6.4 s planner + auxiliary 3D detection and BEV segmentation heads comparing learned fusion (TransFuser-K1) vs calibrated spatial cross-attention (BEVFormer-K1)."
+      ],
+      "training_stages": [
+        "Stage 1 (E2E Pre-Training) — perception pretraining of the ResNet-34 + BEV encoder on auxiliary 3D detection and BEV segmentation heads across datasets carrying those labels.",
+        "Stage 2 (E2E Mid-Training) — route-free planner training of the 6.4 s flow-matching trajectory head on mixed-dataset trajectories.",
+        "Stage 3 (E2E Post-Training) — route-conditioned planner fine-tuning with target-point dropout (up to 80 m ahead) evaluated across HUGSIM, AlpaSim, and 6-dataset PDMS."
+      ],
+      "losses": [
+        "Flow-matching trajectory generation loss (6.4 s horizon) plus dataset-masked auxiliary 3D detection and BEV semantic segmentation losses.",
+        "Multi-agent self-play RL reward via OpenGigaflow (py123d_flow) over 10B steps across WOD-Motion, nuPlan, and AV2-Sensor lane graphs."
+      ],
+      "figure": {
+        "path": "assets/decks/kesai-123d/fig_2.jpg",
+        "caption": "Fig. 3(a) — Interactive Viser 3D viewer in py123d inspecting unified nuScenes camera images, point clouds, 3D bounding boxes, and vector HD map."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["8 Real Datasets + CARLA/L3AD (30k-frame Mix-D5 3D Detection NDS)", "OpenGigaflow Cross-Env RL (Mix-R3 -> Held-Out CARLA Success Rate)", "Closed-Loop HUGSIM (262 scenes) & AlpaSim (AS-NuRec 441 / AS-nuPlan 1,485)", "6-Dataset Open-Loop PDMS (incl. Unseen WOD-Perception & AV2-Sensor)"],
+      "key_insights": [
+        "3D Detection: single-dataset models drop from 0.41-0.67 in-domain NDS to 0.10-0.46 OOD; Mix-D5 closes most gaps at 1/5 frames per source, and BEVFormer-S beats PETR by 0.07-0.20 NDS on fully held-out rigs while volume scaling (10k->60k) saturates.",
+        "Cross-Env RL: Mix-R3 (WOD-Motion + nuPlan + AV2) matches or beats every single-source policy in-domain, and scaling Mix-R3 from 1k -> 10k -> 100k scenarios drives held-out CARLA success steeply from 15% -> 41% -> 65%.",
+        "E2E Driving: 1,600 h of fisheye PAI-AV alone scores 92% in-domain PDMS but <20% on HUGSIM; mixing 4 smaller datasets (Mix-E5) at the same budget adds +16 to +23 pts on HUGSIM, and adding 140k CARLA samples lifts BEVFormer-K1 by +16 (HUGSIM) and +48 pts (AS-nuPlan)."
+      ],
+      "table": {
+        "caption": "Fixed-Budget Cross-Dataset Generalization Summary Across 3 Tasks (Sec. 4.1–4.3)",
+        "headers": ["Task & Benchmark", "Single-Dataset Baseline", "Multi-Dataset Mixture (123D)", "Key Takeaway"],
+        "rows": [
+          ["3D Detection (OOD / Held-Out NDS)", "0.10–0.46 NDS OOD (vs 0.41–0.67 ID)", "Mix-D5 approaches ID; BEVFormer-S +0.07–0.20 over PETR", "Diversity & BEV inductive bias beat raw volume (10k→60k saturates)"],
+          ["RL Planning (Held-Out CARLA SR)", "AV2 transfers poorly (700 scenes)", "Mix-R3 best everywhere; 1k→10k→100k: 15%→41%→65%", "Cross-env scenario scale keeps lifting OOD transfer beyond 10k"],
+          ["E2E Driving (HUGSIM / AS-nuPlan)", "PAI-AV 1,600h: 92% ID PDMS, <20% HUGSIM", "Mix-E5: +16–23 pts HUGSIM; +140k CARLA: +48 AS-nuPlan", "Single fisheye rig overfits; pinhole/sim mixing unlocks transfer"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Solves autonomous driving's chronic data-fragmentation bottleneck with clean Apache 2.0 Arrow IPC engineering and native-rate multi-modal access.",
+        "Proves rigorously across perception, RL, and E2E driving that diverse mixtures beat far larger single-rig datasets at identical compute budgets.",
+        "Demonstrates that multi-benchmark evaluation is mandatory: auxiliary labels help HUGSIM and TransFuser-K1 on AS-nuPlan yet slightly dip open-loop WOD-Perception (82%->79%) and BEVFormer-K1 on AS-NuRec (-2.9 pts)."
+      ],
+      "limitations": [
+        "Benchmarked experiments restrict inputs to modalities shared across datasets, leaving radar, depth, and dense semantic masks to subset studies.",
+        "Preserving native annotations retains cross-dataset differences in labeling range, visibility, and guidelines until unified by foundation-model auto-labelers.",
+        "Held-out cross-rig generalization still lags in-domain performance, motivating camera-agnostic architectures and broader vehicle/region coverage."
+      ],
+      "engineering_verdict": "Essential open-source data backbone for modern E2E driving teams—adopting py123d immediately unlocks multi-rig pre-training and cross-simulator gating (HUGSIM, AlpaSim, OpenGigaflow) without writing bespoke loaders.",
+      "discussion_question": "What camera-agnostic encoder design can match calibrated BEV projection in-domain without collapsing when trained on a single fisheye rig and deployed on pinhole cameras?"
+    }
+  }
+}

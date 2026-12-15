@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/nvidia-omnidreams",
+  "generated_from": "https://arxiv.org/html/2606.03159",
+  "slides": {
+    "title": {
+      "title": "NVIDIA OmniDreams: Real-Time Generative World Model for Closed-Loop Autonomous Vehicle Simulation",
+      "subtitle": "2B causal diffusion world model delivering 68-105 FPS 720p closed-loop AlpaSim simulation and a parameter-efficient World-Action Model policy",
+      "guiding_question": "Can a causal generative world foundation model achieve real-time, long-horizon multi-view closed-loop AV simulation—and double as a stronger policy backbone than a 5x larger VLA?",
+      "authors": "Aarti Basant, Amlan Kar, Despoina Paschalidou, ..., Sanja Fidler, ..., Zan Gojcic, Zian Wang (NVIDIA)",
+      "venue": "arXiv 2026",
+      "date": "2026-06-02",
+      "visual_tags": ["Generative World Model", "Self Forcing DMD", "FlashDreams 105 FPS", "AlpaSim", "World-Action Model"]
+    },
+    "motivation": {
+      "why_important": [
+        "Closed-loop evaluation of reasoning AV policies requires interactive simulators whose sensor observations dynamically evolve in response to policy actions.",
+        "Real-time generative world models unlock scalable what-if testing across extreme weather, novel deformable hazards, and reactive multi-agent corner cases."
+      ],
+      "prior_limitations": [
+        "Reconstruction-based neural simulators (e.g., NuRec / 3DGS) are anchored to captured corridors and struggle to synthesize novel scene content, extreme weather, or out-of-corridor motion.",
+        "Offline bidirectional video diffusion models cannot respond causally to step-by-step policy actions and are orders of magnitude too slow for interactive closed-loop simulation.",
+        "Standard teacher-forced autoregressive diffusion accumulates exposure bias and rolling-cache drift over multi-second rollouts."
+      ],
+      "key_difference": [
+        "Adapts Cosmos-Predict 2.5 via Diffusion Forcing + 2-step Self Forcing DMD distillation with a progressive long-context teacher for stable minutes-long causal rollouts.",
+        "Pairs factorized multi-view attention with the training-free FlashDreams serving stack and AlpaSim pre-fetch gRPC integration to reach 68-105 effective FPS at 720p."
+      ],
+      "figure": {
+        "path": "assets/decks/nvidia-omnidreams/fig_1.jpg",
+        "caption": "Fig. 1 — Closed-loop workflow: Alpamayo 1 policy sends actions to AlpaSim, which updates world state and queries OmniDreams for next photorealistic camera frames."
+      }
+    },
+    "method_overview": {
+      "one_liner": "OmniDreams is a 2B causal DiT world model conditioned on first-frame RGB, text prompts, a lightweight MLP world-scenario map branch, and a rolling KV cache, served in real time over gRPC inside AlpaSim.",
+      "inputs": "Initial RGB frame, Qwen2.5-VL multi-length environment text prompt, pixel-aligned world-scenario map (HDMap + shaded 3D actor cuboids driven by ego actions), and streaming KV cache.",
+      "outputs": "Autoregressive 704x1280 camera chunks: 8 RGB frames (2 latent) for single-view (OmniDreams-SV) or 16 RGB frames (4 latent) across 4 synchronized views (OmniDreams-MV).",
+      "modules": [
+        "Lightweight World-Scenario Control Branch — Small MLP encodes rendered HDMap + 3D actor cuboids into compact control tokens concatenated with visual tokens (no heavy ControlNet).",
+        "Factorized Multi-View Causal DiT — Splits full O(N^2 T^2) attention into per-view causal temporal attention plus per-timestep cross-view attention, reducing cost to O(N T^2) + O(N^2).",
+        "Rolling Streaming KV Cache — Retains fixed local windows (6 latent / 24 RGB frames SV; 8 latent / 32 RGB frames MV) with async off-hot-path cache updates for O(T L) rollouts.",
+        "FlashDreams Inference Stack — Training-free torch.compile + CUDA Graphs, hoisted RoPE/patchify, LightVAE/pixel-shuffle + LightTAE decoder, and V -> T -> HW hierarchical ring attention.",
+        "AlpaSim Stateful gRPC & Pre-Fetch Loop — Rank-0 gRPC server dispatches via NCCL with session-ID KV caches; pre-fetch commits chunk-length policy/traffic trajectories to preserve timeline order."
+      ],
+      "core_equation": "p(x^{1:T}) = prod_j p(x^{j:j+k} | x^{<j}),   L_DMD(theta) = E[ 0.5 || x_hat - sg[x_hat - (f_psi(x_hat_t, t) - f_phi(x_hat_t, t))] ||^2 ]",
+      "figure": {
+        "path": "assets/decks/nvidia-omnidreams/fig_2.jpg",
+        "caption": "Fig. 3 — OmniDreams conditioning inputs: text prompt, simulator abstract world-scenario state, first-frame RGB seed, and rolling history KV cache."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Diffusion Forcing Causal Conversion: Applies Flex-Attention block-causal masking with independent per-frame diffusion timesteps t_i so bidirectional Cosmos weights become autoregressive.",
+        "2-Step Self Forcing + DMD Distillation: Trains with autoregressive self-rollouts (K=2, timesteps [1000, 450]) and video-level reverse-KL score matching (f_psi - f_phi), closing teacher-forcing exposure bias.",
+        "Progressive Long-Context Teacher: Continues distillation against a longer-context bidirectional teacher to suppress rolling-cache shifting artifacts (20 s drift delta drops 299.9 -> 172.9).",
+        "World-Action Model (WAM) Repurposing: Fine-tunes pre-control 2B OmniDreams-SV with DINOv2 and 30-degree front-tele linear projections to predict 6.4 s (64-waypoint @ 10 Hz) ego trajectories."
+      ],
+      "training_stages": [
+        "Stage 1 (AV & Multi-View Mid-Training): Mid-trains Cosmos-Predict 2.5 on RDS (16,600h, 3M 7-cam clips across 15 countries); adds zero-init view embeddings + cross-view attention for MV.",
+        "Stage 2 (Control & Causal Diffusion Forcing): Adds world-scenario MLP control on RDS-HQ-1M (4,944h, 1.14M clips curated via SIL-Wheel; 93 -> 189 frames) and converts to causal via Diffusion Forcing.",
+        "Stage 3 (Self Forcing DMD Distillation): Distills into 2-step autoregressive simulator on 58k challenging urban clips using progressive long-context bidirectional teacher."
+      ],
+      "losses": [
+        "Rectified Flow & Diffusion Forcing: Velocity-prediction MSE ||u_theta(x_t, t, c) - (epsilon - x)||^2 with per-frame independent noise levels.",
+        "Distribution Matching Distillation (DMD): Reverse-KL score-difference gradient between learned fake score network f_psi and frozen real teacher score network f_phi over self-rolled clips."
+      ]
+    },
+    "experiments": {
+      "benchmarks": [
+        "5,000 Held-Out Balanced AV Evaluation Clips (+300 60 s Long-Horizon Clips) via FVD, Temp. Sampson, BEVFormer 3D Detection, and LATR Lane Detection",
+        "NVIDIA GB300 Real-Time Throughput Benchmark (1x to 16x GPUs, 704x1280)",
+        "Physical AI Autonomous Vehicles NuRec Closed-Loop Policy Benchmark (AlpaSim)"
+      ],
+      "key_insights": [
+        "2-step Self Forcing distillation beats even the bidirectional teacher on visual and perception alignment: FVD 24.8 (vs. 26.8 bidir / 31.7 causal DF), BEVFormer LET-AP 0.400 (vs. 0.378 / 0.221), and LATR Lane F1 0.828.",
+        "FlashDreams achieves real-time 720p streaming: 68 effective FPS (118 ms / 8-frame chunk) on 1x GB300 for OmniDreams-SV, and 105 effective FPS per camera (151 ms / 16-frame 4-view chunk) on 16x GB300 for OmniDreams-MV.",
+        "Post-training 2B OmniDreams-SV as a World-Action Model (WAM) surpasses ~10B VLA Alpamayo 1.5 with 1/5 the parameters, cutting NuRec total collisions from 6.9% to 4.2% (front 1.0% -> 0.9%, lateral 0.6% -> 0.4%, rear 5.3% -> 3.0%)."
+      ],
+      "table": {
+        "caption": "Training Stage Quality & Downstream Perception Fidelity (Original VAE, Held-Out Eval)",
+        "headers": ["Training Stage", "FVD ↓", "Temp. Sampson ↓", "BEVFormer LET-AP ↑", "LATR Lane F1 ↑", "Lane Cat. Acc ↑"],
+        "rows": [
+          ["Bidirectional (AV adapted)", "26.8", "1.83", "0.378", "0.823", "0.957"],
+          ["Causal (Diffusion Forcing)", "31.7", "1.87", "0.221", "0.775", "0.941"],
+          ["Distilled (2-Step Self Forcing)", "24.8", "1.90", "0.400", "0.828", "0.961"],
+          ["Distilled + LightTAE Decoder", "45.4", "2.02", "0.376", "0.813", "0.952"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/nvidia-omnidreams/fig_3.jpg",
+        "caption": "Fig. 8 — Synchronized 4-camera multi-view generation (cross-left, front-wide, front-tele, cross-right) maintaining layout, lighting, and actor consistency."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First open-weights real-time multi-view generative AV world model integrated end-to-end into a microservice closed-loop simulator (AlpaSim + Alpamayo 1) at 68–105 FPS.",
+        "Solves exposure bias and multi-minute drift with 2-step Self Forcing DMD + progressive long-context distillation, outperforming its own bidirectional teacher on BEVFormer and LATR metrics.",
+        "Strong early evidence for World-Action Models (WAMs): a 2B world-model backbone outperforms a 10B VLA policy on closed-loop NuRec collisions using 5x fewer parameters."
+      ],
+      "limitations": [
+        "Chunk-based generation (8 frames SV / 16 frames MV) fixes actor and ego trajectories across each chunk boundary, requiring pre-fetch semantics until frame-at-a-time models mature.",
+        "Ultra-fast LightTAE decoding trades off perceptual fidelity (FVD rises from 24.8 to 45.4, LET-AP dips 0.400 -> 0.376).",
+        "Multi-view 105 FPS serving requires 16 GB300 GPUs and JPEG/gRPC frame transport overhead (future RDMA/NCCL direct transfer noted as open work)."
+      ],
+      "engineering_verdict": "A production-grade inflection point for generative closed-loop AV simulation and WAM policies—combining 2-step Self Forcing DMD with static-shape CUDA-graph serving makes neural world models fast enough for interactive testing.",
+      "discussion_question": "If a 2B generative world-model backbone (WAM) already beats a 10B VLA on closed-loop collisions, should future AV stacks unify world simulation and policy learning around WAMs rather than LLM-derived VLAs?"
+    }
+  }
+}

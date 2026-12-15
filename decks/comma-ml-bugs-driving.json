@@ -1,0 +1,89 @@
+{
+  "node_id": "blog/comma-ml-bugs-driving",
+  "generated_from": "https://blog.comma.ai/ml-bugs/",
+  "slides": {
+    "title": {
+      "title": "comma.ai Engineering: Bugs That Broke Driving (ML Edition)",
+      "subtitle": "Production post-mortem of 11 silent ML systems bugs across mixed precision, memory management, and distributed training that broke real-world driving models",
+      "guiding_question": "Which silent numerical, memory, and distributed-training bugs actually break large-scale world models and end-to-end driving policies despite green tests and smooth loss curves?",
+      "authors": "Yassine Yousfi, comma.ai Team",
+      "venue": "comma.ai Engineering Blog",
+      "date": "2026-09-16",
+      "visual_tags": ["ML Debugging", "Mixed Precision", "DDP / FSDP2", "NCCL", "CUDA Graphs"]
+    },
+    "motivation": {
+      "why_important": [
+        "As E2E driving stacks adopt NVFP4/FP8/BF16 mixed precision, torch.compile, FSDP2, and distributed RL clusters, subtle infrastructure bugs directly manifest as dangerous steering, braking, or rollout failures.",
+        "Post-mortems of real production bugs reveal invariant checks that prevent weeks of wasted GPU training and silent safety regressions."
+      ],
+      "prior_limitations": [
+        "Silent failures pass standard CI, export validation, and aggregate training loss monitoring—only appearing under rare inputs, multi-rank drift, or long-running RL jobs.",
+        "Framework abstractions (torch.compile gradient fusion, NCCL barrier timeouts, DTensor C++ wrappers, CUDA graph replay) hide non-obvious contracts around aliasing, precision, and CPU state."
+      ],
+      "key_difference": [
+        "Catalogues 11 concrete, reproducible PyTorch/CUDA/ML systems bugs from openpilot's ConvNeXt, DiT world model, and RL pipelines with minimal repros and exact code-level fixes.",
+        "Distills failures into three recurring diagnostic axes: precision boundaries, memory ownership/leaks, and distributed rank parity."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Audit E2E driving training and inference pipelines across three high-risk fault surfaces—low-precision numerics, buffer/allocator memory hygiene, and distributed rank/runtime synchronization.",
+      "inputs": "Production openpilot ML stacks: mixed-precision bf16_fp8_nvfp4 DiT world models, FP16 ConvNeXt-XL edge vision encoders, multi-task desire heads, and DDP/FSDP2/Triton/CUDA-graph RL trainers.",
+      "outputs": "Hardened training and deployment invariants: FP32 control heads, scaled residual streams, NaN-masked losses, per-rank reseeding, dedicated Gloo barriers, and descending VRAM warmup.",
+      "modules": [
+        "Precision & Normalization Hygiene — FP32 plan head promotion, ConvNeXt FP16 stage-2 /4 rescaling, AllNorm for rare multi-task channels, and explicit NaN masking before argmax.",
+        "Distributed Parity Guardrails — eliminating torch.compile redundant-bias grad aliasing in DDP, post-init seed + dp_rank reseeding, explicit FSDP2 to_empty() init, and Gloo timeout barriers.",
+        "Memory & Allocator Discipline — cloning Gigashuffle shared-memory microbatches, patching PyTorch 2.10–2.12.1 DTensor foreach refcount leaks, descending Triton batch warmup, and capturable=True Adam in CUDA graphs."
+      ],
+      "core_equation": "a_desired = 2 * (v_target - v_now) / dt - a_now   (BF16 step = 0.125 m/s at 30 m/s -> magnified staircase error)"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Numerical Amplification at Control Heads: in bf16_fp8_nvfp4 DiT inference, BF16's 0.125 m/s quantization at 30 m/s gets amplified by 2/dt into noisy accelerations; plan_head and its inputs must be cast to FP32 before projection (casting after only adds decimals).",
+        "Rare-Event Overflow & Variance Collapse: ConvNeXt stages[2].blocks[29] had gamma ~ 54 pushing rare inputs past FP16's 65,504 ceiling (fixed via /4 scaling and LayerNorm.eps /= 16); BatchNorm variance shrank on rare hard-braking channels (fixed via AllNorm pooling until chestnut enabled LayerNorm).",
+        "Silent Distributed Divergence: torch.compile shared .grad memory for redundant linear biases caused clip_grad_norm_ foreach CUDA blocks to double-clip 384/8,192 entries on rank 1 (0.0056 drift in 50 steps, never repaired by DDP); identical torchtitan DDP seeds duplicated dropout/diffusion noise across ranks.",
+        "Hidden C++ / Runtime Contracts: ProcessGroupNCCL::barrier ignored opts.timeout (falling back to 10 min); PyTuple_Pack(.release()) leaked CPU RAM in FSDP2 AdamW foreach; eager Adam's CPU step froze inside CUDA graphs; ascending Triton warmup ([3, 4]) cached 28 MiB vs 16 MiB for descending ([4, 3, 4])."
+      ],
+      "training_stages": [
+        "Pre/Mid-Training Invariants — mask NaNs before argmax (preventing silent class-0 'no desire' labels with loss 2.0794), reseed ranks post-init, clone reusable CPU loader buffers under grad accumulation, and audit FSDP2 to_empty() init.",
+        "RL Post-Training & Inference Invariants — use dedicated Gloo groups for long rollout waits, promote control/plan heads to FP32, warm up Triton from max_batch_size downward, and verify CUDA-graph optimizer step advancement."
+      ],
+      "losses": [
+        "Cross-entropy desire loss with explicit valid-target mask (valid.all(-1) * loss) after num_from_nan replacement so missing targets never silently train class 0."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["Production openpilot DiT World Model, ConvNeXt-XL & RL Cluster Audits (2021–2026)", "Minimal PyTorch / CUDA Reproducers"],
+      "key_insights": [
+        "DDP bias-clipping race drifted parameters by 0.0056 in just 50 SGD steps (rank 0 clipped 8,192 entries once; rank 1 clipped 384 twice) while weight matrices stayed identical.",
+        "Ascending dynamic-batch warmup ([3, 4]) reserved 28 MiB vs 16 MiB for descending warmup ([4, 3, 4])—a 1.75x VRAM bloat solved by one loop reversal.",
+        "Replacing NaN desire targets without masking turned every missing label into class 0 ('no desire') with an innocuous 2.0794 cross-entropy loss, and fixing DDP rank reseeding directly improved world-model quality and smoothed loss curves."
+      ],
+      "table": {
+        "caption": "Selected Production ML Bugs, Symptoms & Engineering Fixes at comma.ai",
+        "headers": ["Bug (Date)", "Silent Symptom", "Root Cause", "Fix"],
+        "rows": [
+          ["BF16 Plan Head (Sep 2026)", "Staircase acceleration noise at 30 m/s", "BF16 0.125 m/s step amplified by 2/dt", "Promote plan_head & inputs to FP32"],
+          ["ConvNeXt FP16 (Aug 2026)", "Random runtime inf past export tests", "gamma ~ 54 exceeded FP16 65,504 max", "Divide stage 2 stream by 4; eps /= 16"],
+          ["NaN Desire Loss (Jul 2026)", "Missing labels trained as class 0", "argmax(nan) -> 0; normal CE 2.0794", "num_from_nan + valid.all(-1) mask"],
+          ["DDP Bias Drift (Apr 2026)", "0.0056 rank drift in 50 SGD steps", "torch.compile shared .grad + foreach race", "Remove redundant biases (PyTorch 2.13)"],
+          ["NCCL Timeout (Jul 2026)", "RL rollout waits killed at 10 min", "NCCL barrier dropped opts.timeout", "Dedicated Gloo group with 1h timeout"],
+          ["Triton VRAM (Feb 2026)", "Dynamic batching exceeded max-BS VRAM", "Ascending warmup fragmented allocator", "Warm up from max_batch_size down to 1"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Rare, brutally honest production debugging catalog with exact minimal PyTorch/C++ repros spanning compiler, allocator, precision, and distributed layers.",
+        "Highlights that visualizing model outputs and asserting internal training state (rank weight parity, activation headroom, step counters) catches failures that loss curves hide.",
+        "Provides immediately reusable engineering checklists for every team running FSDP2, torch.compile, FP8/NVFP4, or on-policy RL clusters."
+      ],
+      "limitations": [
+        "Qualitative engineering post-mortem without aggregated driving-metric deltas before/after each individual bug fix.",
+        "Several bugs are tied to specific PyTorch versions (e.g., 2.10–2.12.1 DTensor leak fixed in 2.13.0, pre-1.12 Adam CUDA graph behavior), requiring continuous re-auditing as frameworks evolve.",
+        "FSDP2 to_empty() uninitialized weights still lack a compiler-enforced safeguard beyond developer vigilance."
+      ],
+      "engineering_verdict": "Mandatory reading for AV ML infrastructure engineers: add automated CI assertions for rank-weight parity, FP32 control-head precision, NaN label handling, and descending batch-size warmup before scaling any world-model or RL run.",
+      "discussion_question": "Which lightweight runtime assertions (e.g., periodic cross-rank weight checksums, FP16 activation headroom monitors, NaN-mask unit tests) give the highest bug-detection leverage with near-zero training overhead?"
+    }
+  }
+}

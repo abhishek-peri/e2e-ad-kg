@@ -1,0 +1,104 @@
+{
+  "node_id": "paper/kesai-carl",
+  "generated_from": "https://arxiv.org/html/2504.17838",
+  "slides": {
+    "title": {
+      "title": "CaRL: Learning Scalable Planning Policies with Simple Rewards",
+      "subtitle": "Replacing brittle additive rewards with finite multiplicative Route Completion unlocks 300M–500M-sample DD-PPO scaling on CARLA and nuPlan",
+      "guiding_question": "Why do densely shaped autonomous driving rewards break PPO scalability at large batch sizes, and can a single finite Route Completion reward outperform them at scale?",
+      "authors": "Bernhard Jaeger, Daniel Dauner, Jens Beißwenger, Simon Gerstenecker, Kashyap Chitta, Andreas Geiger (University of Tübingen / Tübingen AI Center / KE:SAI)",
+      "venue": "CoRL 2025",
+      "date": "2025-04-24",
+      "visual_tags": ["CoRL 2025", "Scalable PPO", "Simple Reward Design", "DD-PPO", "CARLA & nuPlan"]
+    },
+    "motivation": {
+      "why_important": [
+        "Rule-based privileged planners require scenario-specific hand-engineering that cannot scale to the long tail, while imitation learning suffers from closed-loop distribution shift.",
+        "Closed-loop Reinforcement Learning avoids compounding errors and scales with compute—if its reward and PPO hyperparameters actually scale to hundreds of millions of samples."
+      ],
+      "prior_limitations": [
+        "Popular RL planners (Roach, Think2Drive) sum dense additive rewards (speed, position, orientation, rule-based hints) that upper-bound policies to suboptimal rules and create reward-hacking loopholes (e.g., waiting at green lights to farm zero-speed red-light rewards).",
+        "Scaling PPO mini-batch size 4x (256 -> 1024) on Roach's complex reward causes catastrophic collapse (34 -> 2 DS) as smoother gradients trap PPO in a 'never drive' local minimum.",
+        "Roach's CARLA PPO config runs 959 off-policy steps per rollout (60x Atari), forcing a 25x smaller learning rate, slower training, and huge seed variance."
+      ],
+      "key_difference": [
+        "Proposes a single finite reward: incremental Route Completion multiplied by soft infraction factors, with hard infractions terminating the episode (no rule-based planner hints).",
+        "Pairs Atari PPO hyperparameters (15 off-policy steps, Beta mean inference) with town-specialized CARLA resets and DD-PPO to scale 30x–50x beyond prior RL planners (300M CARLA / 500M nuPlan samples)."
+      ],
+      "figure": {
+        "path": "assets/decks/kesai-carl/fig_3.jpg",
+        "caption": "Fig. 5 — Reward hacking in complex additive rewards: Roach learns to stop (0 m/s) and wait at green lights early in training to farm zero-speed red-light rewards."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Optimize a compact 2M-parameter BEV CNN planner via large-batch DD-PPO (Atari hyperparameters) using a single finite multiplicative Route Completion reward with hard episode termination on major infractions.",
+      "inputs": "Privileged Bird's-Eye-View semantic segmentation (256x256x10 covering 78 m front, 50 m back, 64 m L/R; vehicles shaded by speed with constant-velocity forecast lines and route).",
+      "outputs": "Continuous vehicle control actions parametrized by a Beta distribution (evaluated using the distribution mean rather than mode at inference).",
+      "modules": [
+        "Fast RL-Optimized CARLA / nuPlan Environment — specializes simulator instances per town and precomputes A* routes to remove CARLA Leaderboard 2.0's 60 s reset bottleneck.",
+        "Compact BEV CNN Actor-Critic (~2M params) — processes privileged semantic BEV with LayerNorm and asymmetric critic in 8 ms (CARLA) / 14 ms (nuPlan).",
+        "Simple Multiplicative Reward Engine — awards finite incremental Route Completion scaled by soft penalties (speeding, comfort) and terminates on collisions or red lights.",
+        "DD-PPO Distributed Trainer — parallelizes 128 CARLA envs (mini-batch 16,384) or 512–1,024 nuPlan envs across 8 A100 GPUs using Atari PPO settings (11–15 off-policy steps)."
+      ],
+      "core_equation": "r_t = RC_t * prod(p_t) - T,   p_t in [0, 1],   T = 1 (collision / red light) else 0",
+      "figure": {
+        "path": "assets/decks/kesai-carl/fig_1.jpg",
+        "caption": "Fig. 3 — CaRL BEV semantic input rendering with predicted Beta action distribution (yellow vertical mean line), speed-encoded actor vehicles (blue), and constant-velocity forecasts."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Three Reward Design Principles: (1) finite max return (100 RC) eliminates infinite stalling loopholes; (2) specifies what to achieve rather than how (zero rule-based hints); (3) global reward optimum matches evaluation Driving Score.",
+        "Batch-Size Scaling Reversal: sparse RC underperforms Roach at mini-batch 256 (21 vs 34 DS), but at mini-batch 1024 CaRL jumps to 38 +/- 3 DS while Roach collapses to 2 +/- 2 DS.",
+        "Atari PPO Hyperparameters + Mean Decoding: cutting off-policy steps from 959 to 15 (lr 2.5e-4) saves 10 h and adds +11 DS (22 -> 33); switching Beta mode -> mean adds +1 DS and cuts std from +/-10 to +/-7.",
+        "Minimal nuPlan Adaptation: because nuPlan always simulates 15 s even after route completion, adding a constant per-frame survival bonus preserves infraction avoidance post-goal."
+      ],
+      "training_stages": [
+        "Stage 1 — PPO & Simulator Optimization: tune Atari hyperparameters (lr = 2.5e-4, linear decay, 3–4 epochs, 4 steps/epoch, norm advantage, clip value loss) and eliminate town-reload latency.",
+        "Stage 2 — Large-Batch DD-PPO Scaling: train 300M samples on CARLA (mini-batch 16,384, 8x A100 40GB, 1 week) and 500M samples on nuPlan (mini-batch 4,096–8,192) across 3–5 seeds."
+      ],
+      "losses": [
+        "Standard clipped PPO surrogate objective + clipped value loss (coef 0.5) + entropy regularization (coef 0.01), GAE lambda = 0.95, gamma = 0.99.",
+        "Reward r_t = RC_t * prod(p_t) - T (plus constant per-step survival bonus on nuPlan's fixed 15 s horizon)."
+      ],
+      "figure": {
+        "path": "assets/decks/kesai-carl/fig_2.jpg",
+        "caption": "Fig. 4 — Structural failure in Roach: predefined A* lane-change locations and rule-derived shaping trigger abrupt maneuvers and rear collisions."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["CARLA Leaderboard 2.0 longest6 v2 (36 routes, Towns 1–6, up to 80 km/h)", "nuPlan Val14 Closed-Loop Benchmark (1,118 scenarios, Non-Reactive & Reactive IDM)"],
+      "key_insights": [
+        "Scaling CaRL from 10M (MB 1024) to 300M samples (MB 16,384) adds +33 DS on CARLA longest6 v2 (31 +/- 7 -> 64 +/- 2 DS), beating Roach (+42 DS), Think2Drive (+57 DS), and IL PlanT (+2 DS).",
+        "On CARLA, CaRL runs 2x faster than scenario-aware rule-based PDM-Lite (8 vs 18 ms) and drives 31% faster (16.4 vs 12.5 km/h) with 4.5x fewer min-speed infractions (1.71 vs 7.67).",
+        "On nuPlan Val14 (500M samples), CaRL sets SOTA for learned planners—91.3 non-reactive and 90.6 reactive CLS—outperforming Diffusion Planner by +1.7 NR and +7.9 R while running 10x faster (14 vs 138 ms)."
+      ],
+      "table": {
+        "caption": "CARLA longest6 v2 & nuPlan Val14 Closed-Loop Comparison (Tables 5 & 6)",
+        "headers": ["Method", "Type", "CARLA DS ↑", "CARLA Time ↓", "nuPlan NR CLS ↑", "nuPlan R CLS ↑", "nuPlan Time ↓"],
+        "rows": [
+          ["PDM-Lite / PDM-Closed", "Rule", "73", "18 ms", "92.8", "92.1", "104 ms"],
+          ["PlanT / PlanTF", "IL", "62 ± 2", "18 ms", "84.6", "76.1", "107 ms"],
+          ["Diffusion Planner", "IL", "-", "-", "89.6", "82.7", "138 ms"],
+          ["Think2Drive", "RL", "7 ± 1", "6 ms", "-", "-", "-"],
+          ["Roach", "RL", "22 ± 14", "7 ms", "-", "-", "-"],
+          ["CaRL (Ours)", "RL", "64 ± 2", "8 ms", "91.3", "90.6", "14 ms"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Uncovers a decisive scaling law for driving RL: complex shaped rewards look better at mini-batch 256 but collapse at 1024, whereas finite multiplicative Route Completion scales smoothly to 300M–500M samples.",
+        "Single unified RL recipe transfers across two disparate simulators (CARLA & nuPlan) with almost zero changes and eliminates the non-reactive-to-reactive drop plaguing IL planners.",
+        "Tiny 2M-parameter policy runs 7–17x faster than transformer/diffusion planners on nuPlan (14 ms)."
+      ],
+      "limitations": [
+        "Privileged planner relying on ground-truth BEV perception; requires distillation or sim-to-real transfer to drive from raw vehicle sensors.",
+        "Evaluated on urban speeds up to 80 km/h and Level-4 in-town splits (two noted failure modes: missing highway off-ramp exits and rear-end collisions when cross-traffic runs red lights).",
+        "Relies on Monte-Carlo-like PPO returns; off-policy TD/Q-learning methods (e.g., SAC) may struggle more with sparse Route Completion signals."
+      ],
+      "engineering_verdict": "Golden rule for closed-loop AV RL post-training: strip away additive rule-based reward shaping in favor of finite multiplicative progress-plus-termination rewards, keep PPO off-policy steps low (~15), and scale batch size aggressively.",
+      "discussion_question": "How should finite multiplicative Route Completion rewards be adapted for multi-agent self-play and sensor-based world models where ground-truth infraction boundaries are noisy?"
+    }
+  }
+}

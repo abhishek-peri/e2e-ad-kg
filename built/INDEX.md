@@ -1,37 +1,42 @@
 # E2E Autonomous Driving Knowledge Graph — INDEX
 
-> Auto-generated orientation map (`104` nodes, `447` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
+> Auto-generated orientation map (`117` nodes, `581` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
 
 ## Overview Counts
 
 | Node Type | Count |
 | :--- | ---: |
-| `paper` | 61 |
-| `blog` | 5 |
+| `paper` | 68 |
+| `blog` | 9 |
 | `technique` | 13 |
 | `practice` | 4 |
 | `benchmark` | 4 |
 | `failure_mode` | 7 |
-| `org` | 10 |
+| `org` | 12 |
 
 ## Papers by Training Stage
 
-### `pre-training` (10)
+### `pre-training` (15)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
 | [`paper/minsu-wam-action-sensitive-bisimulation`](../nodes/papers/minsu-wam-action-sensitive-bisimulation.md) | 2026-12-03 | [Why Reconstruction Hurts Driving: Minimal Sufficient World-Action Models via Action-Sensitive Bisimulation Flow Matching](https://arxiv.org/abs/2612.05187) ([pdf](https://arxiv.org/pdf/2612.05187)) | world-model | world-model-pretraining |
 | [`paper/codewam`](../nodes/papers/codewam.md) | 2026-11-24 | [CodeWAM: A Code World Action Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2611.32483) ([pdf](https://arxiv.org/pdf/2611.32483)) | world-model | world-model-pretraining |
+| [`paper/nvidia-cosmos-interactive-world-sim`](../nodes/papers/nvidia-cosmos-interactive-world-sim.md) | 2026-11-04 | [Interactive World Simulation with Cosmos for Physical AI](https://arxiv.org/abs/2611.06627) ([pdf](https://arxiv.org/pdf/2611.06627)) | world-model | world-model-pretraining |
 | [`paper/recondreamer-sharp`](../nodes/papers/recondreamer-sharp.md) | 2026-11-03 | [ReconDreamer#: Self-Evolving Closed-Loop Synergy of Reconstruction and Generation for Dynamic Driving Scenes](https://arxiv.org/abs/2611.04173) ([pdf](https://arxiv.org/pdf/2611.04173)) | world-model | agentic-self-improvement-harness, world-model-pretraining |
 | [`paper/community-driven-data-paradigm`](../nodes/papers/community-driven-data-paradigm.md) | 2026-09-25 | [Autonomous Driving Research Requires a Community-Driven Data Paradigm](https://arxiv.org/abs/2610.08825) ([pdf](https://arxiv.org/pdf/2610.08825)) | imitation-learning | real-synthetic-data-mixing |
 | [`paper/dreamstream`](../nodes/papers/dreamstream.md) | 2026-09-22 | [DreamStream: Towards Policy-Oriented Generative Simulation for End-to-End Driving](https://arxiv.org/abs/2609.26792) ([pdf](https://arxiv.org/pdf/2609.26792)) | world-model | world-model-pretraining, generative-adversarial-sim-rl |
 | [`paper/geoworldad`](../nodes/papers/geoworldad.md) | 2026-07-20 | [GeoWorldAD: Geometry World Action Model for Autonomous Driving](https://arxiv.org/abs/2607.17521) ([pdf](https://arxiv.org/pdf/2607.17521)) | world-model, occupancy-e2e | latent-world-action-reasoning, 4d-occupancy-bev-pretraining |
 | [`paper/orbis-2`](../nodes/papers/orbis-2.md) | 2026-07-17 | [Orbis 2: A Hierarchical World Model for Driving](https://arxiv.org/abs/2607.15898) ([pdf](https://arxiv.org/pdf/2607.15898)) | world-model | world-model-pretraining, latent-world-action-reasoning |
 | [`paper/universe-vam`](../nodes/papers/universe-vam.md) | 2026-07-06 | [UNIVERSE: Unified Video Action Models for Autonomous Driving with Flexible Mask-Modulated Modality Generation](https://arxiv.org/abs/2607.05133) ([pdf](https://arxiv.org/pdf/2607.05133) · [code](https://github.com/xiaomi-mlab/UNIVERSE)) | world-model, diffusion-policy | world-model-pretraining, latent-world-action-reasoning |
+| [`paper/nvidia-omnidreams`](../nodes/papers/nvidia-omnidreams.md) | 2026-06-02 | [NVIDIA OmniDreams: Real-Time Generative World Model for Closed-Loop Autonomous Vehicle Simulation](https://arxiv.org/abs/2606.03159) ([pdf](https://arxiv.org/pdf/2606.03159)) | world-model, diffusion-policy | world-model-pretraining, latent-world-action-reasoning, agentic-self-improvement-harness |
 | [`paper/closed-loop-dynamic-data-mixture`](../nodes/papers/closed-loop-dynamic-data-mixture.md) | 2026-05-20 | [Closed Loop Dynamic Driving Data Mixture for Real-Synthetic Co-Training](https://arxiv.org/abs/2605.21372) ([pdf](https://arxiv.org/pdf/2605.21372)) | imitation-learning, world-model | real-synthetic-data-mixing, agentic-self-improvement-harness |
+| [`paper/kesai-123d`](../nodes/papers/kesai-123d.md) | 2026-05-08 | [123D: Unifying Multi-Modal Autonomous Driving Data at Scale](https://arxiv.org/abs/2605.08084) ([pdf](https://arxiv.org/pdf/2605.08084) · [code](https://github.com/kesai-labs/py123d)) | imitation-learning, rl-e2e, modular-e2e | real-synthetic-data-mixing, 4d-occupancy-bev-pretraining, closed-loop-rl-post-training |
+| [`paper/nvidia-cosmos-drive-dreams`](../nodes/papers/nvidia-cosmos-drive-dreams.md) | 2025-06-10 | [Cosmos-Drive-Dreams: Scalable Synthetic Driving Data Generation with World Foundation Models](https://arxiv.org/abs/2506.09042) ([pdf](https://arxiv.org/pdf/2506.09042)) | world-model | world-model-pretraining, real-synthetic-data-mixing |
+| [`paper/comma-world-model-driving`](../nodes/papers/comma-world-model-driving.md) | 2025-04-27 | [Learning to Drive from a World Model](https://arxiv.org/abs/2504.19077) ([pdf](https://arxiv.org/pdf/2504.19077) · [code](https://github.com/commaai/openpilot)) | world-model, imitation-learning | world-model-pretraining, closed-loop-rl-post-training |
 | [`paper/gaia-1`](../nodes/papers/gaia-1.md) | 2023-09-29 | [GAIA-1: A Generative World Model for Autonomous Driving](https://arxiv.org/abs/2309.17080) ([pdf](https://arxiv.org/pdf/2309.17080)) | world-model | world-model-pretraining |
 
-### `mid-training` (35)
+### `mid-training` (40)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
@@ -43,6 +48,7 @@
 | [`paper/agentworld`](../nodes/papers/agentworld.md) | 2026-11-17 | [Learning Agent-Centric Vision-Language-Action World Models for Autonomous Driving](https://arxiv.org/abs/2611.22880) ([pdf](https://arxiv.org/pdf/2611.22880)) | vla, world-model, rl-e2e | latent-world-action-reasoning, closed-loop-rl-post-training |
 | [`paper/triplet-incremental-driving-vlm`](../nodes/papers/triplet-incremental-driving-vlm.md) | 2026-11-12 | [From Foundation VLM to Versatile Driving VLM: A Triplet Incremental Training Approach](https://arxiv.org/abs/2611.16727) ([pdf](https://arxiv.org/pdf/2611.16727)) | vla | vla-cot-adaptation |
 | [`paper/autovla-d`](../nodes/papers/autovla-d.md) | 2026-11-09 | [AutoVLA-D: Learn a Trajectory-Geometric Condition from Reasoning for Autonomous Driving VLA](https://arxiv.org/abs/2611.12382) ([pdf](https://arxiv.org/pdf/2611.12382)) | vla | vla-cot-adaptation |
+| [`paper/nvidia-cosmos-interactive-world-sim`](../nodes/papers/nvidia-cosmos-interactive-world-sim.md) | 2026-11-04 | [Interactive World Simulation with Cosmos for Physical AI](https://arxiv.org/abs/2611.06627) ([pdf](https://arxiv.org/pdf/2611.06627)) | world-model | world-model-pretraining |
 | [`paper/steer-adaptive-reasoning`](../nodes/papers/steer-adaptive-reasoning.md) | 2026-10-31 | [STEER: Route-Aware Adaptive Reasoning for Autonomous Driving](https://arxiv.org/abs/2611.00718) ([pdf](https://arxiv.org/pdf/2611.00718)) | vla | adaptive-vla-efficiency, vla-cot-adaptation |
 | [`paper/drivemind-belief-tracking`](../nodes/papers/drivemind-belief-tracking.md) | 2026-10-23 | [DriveMind: Mind-Evolving Belief Tracking for Closed-Loop Autonomous Driving](https://arxiv.org/abs/2610.32069) ([pdf](https://arxiv.org/pdf/2610.32069)) | vla | vla-cot-adaptation |
 | [`paper/lecdrive`](../nodes/papers/lecdrive.md) | 2026-10-19 | [Think Densely, Act Sparsely: Latent Expert Cognitive Chains for Vision-Language-Action Autonomous Driving](https://arxiv.org/abs/2610.25734) ([pdf](https://arxiv.org/pdf/2610.25734)) | vla, world-model | latent-world-action-reasoning, vla-cot-adaptation |
@@ -53,17 +59,21 @@
 | [`paper/universe-vam`](../nodes/papers/universe-vam.md) | 2026-07-06 | [UNIVERSE: Unified Video Action Models for Autonomous Driving with Flexible Mask-Modulated Modality Generation](https://arxiv.org/abs/2607.05133) ([pdf](https://arxiv.org/pdf/2607.05133) · [code](https://github.com/xiaomi-mlab/UNIVERSE)) | world-model, diffusion-policy | world-model-pretraining, latent-world-action-reasoning |
 | [`paper/flowr2a`](../nodes/papers/flowr2a.md) | 2026-06-23 | [FlowR2A: Learning Reward-to-Action Distribution for Multimodal Driving Planning](https://arxiv.org/abs/2606.24231) ([pdf](https://arxiv.org/pdf/2606.24231)) | diffusion-policy, rl-e2e | truncated-diffusion-planning, multi-teacher-hydration-distillation |
 | [`paper/gigapixel-self-play`](../nodes/papers/gigapixel-self-play.md) | 2026-06-17 | [Scaling Self-Play for End-to-End Driving](https://arxiv.org/abs/2606.19641) ([pdf](https://arxiv.org/pdf/2606.19641)) | rl-e2e, imitation-learning | agentic-self-improvement-harness, closed-loop-rl-post-training |
+| [`paper/nvidia-omnidreams`](../nodes/papers/nvidia-omnidreams.md) | 2026-06-02 | [NVIDIA OmniDreams: Real-Time Generative World Model for Closed-Loop Autonomous Vehicle Simulation](https://arxiv.org/abs/2606.03159) ([pdf](https://arxiv.org/pdf/2606.03159)) | world-model, diffusion-policy | world-model-pretraining, latent-world-action-reasoning, agentic-self-improvement-harness |
 | [`paper/nureasoning`](../nodes/papers/nureasoning.md) | 2026-05-29 | [nuReasoning: A Reasoning-Centric Dataset and Benchmark for Long-Tail Autonomous Driving](https://arxiv.org/abs/2605.31572) ([pdf](https://arxiv.org/pdf/2605.31572)) | vla | - |
 | [`paper/closed-loop-dynamic-data-mixture`](../nodes/papers/closed-loop-dynamic-data-mixture.md) | 2026-05-20 | [Closed Loop Dynamic Driving Data Mixture for Real-Synthetic Co-Training](https://arxiv.org/abs/2605.21372) ([pdf](https://arxiv.org/pdf/2605.21372)) | imitation-learning, world-model | real-synthetic-data-mixing, agentic-self-improvement-harness |
 | [`paper/ria-world-model`](../nodes/papers/ria-world-model.md) | 2026-05-19 | [Reason–Imagine–Act: Closed-Loop LLM Decision Making with World Models for Autonomous Driving](https://arxiv.org/abs/2605.24004) ([pdf](https://arxiv.org/pdf/2605.24004) · [code](https://github.com/pku-smart-city/source_code/tree/main/RIA)) | vla, world-model, dual-system | agentic-self-improvement-harness, latent-world-action-reasoning, vla-cot-adaptation |
 | [`paper/maple-latent-play`](../nodes/papers/maple-latent-play.md) | 2026-05-13 | [MAPLE: Latent Multi-Agent Play for End-to-End Autonomous Driving](https://arxiv.org/abs/2605.14201) ([pdf](https://arxiv.org/pdf/2605.14201)) | vla, world-model, rl-e2e | latent-world-action-reasoning, closed-loop-rl-post-training |
 | [`paper/coworld-vla`](../nodes/papers/coworld-vla.md) | 2026-05-11 | [CoWorld-VLA: Thinking in a Multi-Expert World Model for Autonomous Driving](https://arxiv.org/abs/2605.10426) ([pdf](https://arxiv.org/pdf/2605.10426)) | vla, world-model, diffusion-policy | latent-world-action-reasoning, truncated-diffusion-planning |
+| [`paper/kesai-123d`](../nodes/papers/kesai-123d.md) | 2026-05-08 | [123D: Unifying Multi-Modal Autonomous Driving Data at Scale](https://arxiv.org/abs/2605.08084) ([pdf](https://arxiv.org/pdf/2605.08084) · [code](https://github.com/kesai-labs/py123d)) | imitation-learning, rl-e2e, modular-e2e | real-synthetic-data-mixing, 4d-occupancy-bev-pretraining, closed-loop-rl-post-training |
 | [`paper/last-vla`](../nodes/papers/last-vla.md) | 2026-03-02 | [LaST-VLA: Thinking in Latent Spatio-Temporal Space for Vision-Language-Action in Autonomous Driving](https://arxiv.org/abs/2603.01928) ([pdf](https://arxiv.org/pdf/2603.01928)) | vla, world-model | latent-world-action-reasoning, vla-cot-adaptation |
 | [`paper/dual-systems-vlm-vision-e2e`](../nodes/papers/dual-systems-vlm-vision-e2e.md) | 2026-02-11 | [From Representational Complementarity to Dual Systems: Synergizing VLM and Vision-Only Backbones for End-to-End Driving](https://arxiv.org/abs/2602.10719) ([pdf](https://arxiv.org/pdf/2602.10719)) | dual-system, vla, diffusion-policy | dual-system-async-inference, truncated-diffusion-planning |
 | [`paper/gero-scenario-rollouts`](../nodes/papers/gero-scenario-rollouts.md) | 2026-01-16 | [Generative Scenario Rollouts for End-to-End Autonomous Driving](https://arxiv.org/abs/2601.11475) ([pdf](https://arxiv.org/pdf/2601.11475)) | vla, world-model, rl-e2e | latent-world-action-reasoning, closed-loop-rl-post-training |
 | [`paper/aligndrive`](../nodes/papers/aligndrive.md) | 2026-01-05 | [AlignDrive: Aligned Lateral-Longitudinal Planning for End-to-End Autonomous Driving](https://arxiv.org/abs/2601.01762) ([pdf](https://arxiv.org/pdf/2601.01762)) | modular-e2e | vectorized-scene-planning |
 | [`paper/minddrive`](../nodes/papers/minddrive.md) | 2025-12-15 | [MindDrive: A Vision-Language-Action Model for Autonomous Driving via Online Reinforcement Learning](https://arxiv.org/abs/2512.13636) ([pdf](https://arxiv.org/pdf/2512.13636)) | vla, rl-e2e | agentic-self-improvement-harness, closed-loop-rl-post-training, vla-cot-adaptation |
+| [`paper/nvidia-alpamayo-r1`](../nodes/papers/nvidia-alpamayo-r1.md) | 2025-10-30 | [Alpamayo-R1: Bridging Reasoning and Action Prediction for Generalizable Autonomous Driving in the Long Tail](https://arxiv.org/abs/2511.00088) ([pdf](https://arxiv.org/pdf/2511.00088) · [code](https://github.com/NVlabs/alpamayo)) | vla, diffusion-policy, rl-e2e | vla-cot-adaptation, truncated-diffusion-planning, closed-loop-rl-post-training, adaptive-vla-efficiency |
 | [`paper/reasoning-planning-disconnect-vlm`](../nodes/papers/reasoning-planning-disconnect-vlm.md) | 2025-10-06 | [More Than Meets the Eye? Uncovering the Reasoning-Planning Disconnect in Training Vision-Language Driving Models](https://arxiv.org/abs/2510.04532) ([pdf](https://arxiv.org/pdf/2510.04532)) | vla | vla-cot-adaptation |
+| [`paper/nvidia-cosmos-drive-dreams`](../nodes/papers/nvidia-cosmos-drive-dreams.md) | 2025-06-10 | [Cosmos-Drive-Dreams: Scalable Synthetic Driving Data Generation with World Foundation Models](https://arxiv.org/abs/2506.09042) ([pdf](https://arxiv.org/pdf/2506.09042)) | world-model | world-model-pretraining, real-synthetic-data-mixing |
 | [`paper/diffusiondrive`](../nodes/papers/diffusiondrive.md) | 2024-11-22 | [DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2411.15139) ([pdf](https://arxiv.org/pdf/2411.15139) · [code](https://github.com/hustvl/DiffusionDrive)) | diffusion-policy, modular-e2e | truncated-diffusion-planning, vectorized-scene-planning |
 | [`paper/emma`](../nodes/papers/emma.md) | 2024-10-30 | [EMMA: End-to-End Multimodal Model for Autonomous Driving](https://arxiv.org/abs/2410.23262) ([pdf](https://arxiv.org/pdf/2410.23262)) | vla | vla-cot-adaptation |
 | [`paper/hydra-mdp`](../nodes/papers/hydra-mdp.md) | 2024-06-10 | [Hydra-MDP: End-to-end Multimodal Planning with Multi-target Hydra-Distillation](https://arxiv.org/abs/2406.06978) ([pdf](https://arxiv.org/pdf/2406.06978) · [code](https://github.com/NVlabs/Hydra-MDP)) | modular-e2e, imitation-learning | multi-teacher-hydration-distillation |
@@ -71,7 +81,7 @@
 | [`paper/vad`](../nodes/papers/vad.md) | 2023-03-21 | [VAD: Vectorized Scene Representation for Efficient Autonomous Driving](https://arxiv.org/abs/2303.12077) ([pdf](https://arxiv.org/pdf/2303.12077) · [code](https://github.com/hustvl/VAD)) | modular-e2e | vectorized-scene-planning, 4d-occupancy-bev-pretraining |
 | [`paper/uniad`](../nodes/papers/uniad.md) | 2022-12-20 | [Planning-oriented Autonomous Driving (UniAD)](https://arxiv.org/abs/2212.10156) ([pdf](https://arxiv.org/pdf/2212.10156) · [code](https://github.com/OpenDriveLab/UniAD)) | modular-e2e | 4d-occupancy-bev-pretraining |
 
-### `post-training` (36)
+### `post-training` (41)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
@@ -83,6 +93,7 @@
 | [`paper/agentmot`](../nodes/papers/agentmot.md) | 2026-11-23 | [AgentMoT: An Agentic Mixture-of-Transformers for End-to-End Autonomous Driving](https://arxiv.org/abs/2611.30389) ([pdf](https://arxiv.org/pdf/2611.30389)) | vla, world-model, rl-e2e | agentic-self-improvement-harness, adaptive-vla-efficiency, latent-world-action-reasoning, vla-cot-adaptation |
 | [`paper/agentworld`](../nodes/papers/agentworld.md) | 2026-11-17 | [Learning Agent-Centric Vision-Language-Action World Models for Autonomous Driving](https://arxiv.org/abs/2611.22880) ([pdf](https://arxiv.org/pdf/2611.22880)) | vla, world-model, rl-e2e | latent-world-action-reasoning, closed-loop-rl-post-training |
 | [`paper/agentic-teacher`](../nodes/papers/agentic-teacher.md) | 2026-11-12 | [Agentic-Teacher: An Agentic Data Engine for Failure-Driven VLA Post-Training](https://arxiv.org/abs/2611.17394) ([pdf](https://arxiv.org/pdf/2611.17394)) | vla, imitation-learning | agentic-self-improvement-harness, real-synthetic-data-mixing |
+| [`paper/nvidia-cosmos-interactive-world-sim`](../nodes/papers/nvidia-cosmos-interactive-world-sim.md) | 2026-11-04 | [Interactive World Simulation with Cosmos for Physical AI](https://arxiv.org/abs/2611.06627) ([pdf](https://arxiv.org/pdf/2611.06627)) | world-model | world-model-pretraining |
 | [`paper/recondreamer-sharp`](../nodes/papers/recondreamer-sharp.md) | 2026-11-03 | [ReconDreamer#: Self-Evolving Closed-Loop Synergy of Reconstruction and Generation for Dynamic Driving Scenes](https://arxiv.org/abs/2611.04173) ([pdf](https://arxiv.org/pdf/2611.04173)) | world-model | agentic-self-improvement-harness, world-model-pretraining |
 | [`paper/steer-adaptive-reasoning`](../nodes/papers/steer-adaptive-reasoning.md) | 2026-10-31 | [STEER: Route-Aware Adaptive Reasoning for Autonomous Driving](https://arxiv.org/abs/2611.00718) ([pdf](https://arxiv.org/pdf/2611.00718)) | vla | adaptive-vla-efficiency, vla-cot-adaptation |
 | [`paper/drivemind-belief-tracking`](../nodes/papers/drivemind-belief-tracking.md) | 2026-10-23 | [DriveMind: Mind-Evolving Belief Tracking for Closed-Loop Autonomous Driving](https://arxiv.org/abs/2610.32069) ([pdf](https://arxiv.org/pdf/2610.32069)) | vla | vla-cot-adaptation |
@@ -96,6 +107,7 @@
 | [`paper/flowr2a`](../nodes/papers/flowr2a.md) | 2026-06-23 | [FlowR2A: Learning Reward-to-Action Distribution for Multimodal Driving Planning](https://arxiv.org/abs/2606.24231) ([pdf](https://arxiv.org/pdf/2606.24231)) | diffusion-policy, rl-e2e | truncated-diffusion-planning, multi-teacher-hydration-distillation |
 | [`paper/world-engine`](../nodes/papers/world-engine.md) | 2026-06-18 | [World Engine: Towards the Era of Post-Training for Autonomous Driving](https://arxiv.org/abs/2606.19836) ([pdf](https://arxiv.org/pdf/2606.19836)) | world-model, rl-e2e | closed-loop-rl-post-training, world-model-pretraining, real-synthetic-data-mixing, agentic-self-improvement-harness |
 | [`paper/gigapixel-self-play`](../nodes/papers/gigapixel-self-play.md) | 2026-06-17 | [Scaling Self-Play for End-to-End Driving](https://arxiv.org/abs/2606.19641) ([pdf](https://arxiv.org/pdf/2606.19641)) | rl-e2e, imitation-learning | agentic-self-improvement-harness, closed-loop-rl-post-training |
+| [`paper/nvidia-omnidreams`](../nodes/papers/nvidia-omnidreams.md) | 2026-06-02 | [NVIDIA OmniDreams: Real-Time Generative World Model for Closed-Loop Autonomous Vehicle Simulation](https://arxiv.org/abs/2606.03159) ([pdf](https://arxiv.org/pdf/2606.03159)) | world-model, diffusion-policy | world-model-pretraining, latent-world-action-reasoning, agentic-self-improvement-harness |
 | [`paper/evodrive`](../nodes/papers/evodrive.md) | 2026-06-02 | [EvoDrive: Pareto Evolution for Safety-Critical Autonomous Driving via Self-Improving LLM Agents](https://arxiv.org/abs/2606.03678) ([pdf](https://arxiv.org/pdf/2606.03678)) | rl-e2e | generative-adversarial-sim-rl, agentic-self-improvement-harness |
 | [`paper/stressdream`](../nodes/papers/stressdream.md) | 2026-05-29 | [StressDream: Steering Video World Models for Robust Policy Evaluation and Improvement](https://arxiv.org/abs/2606.00267) ([pdf](https://arxiv.org/pdf/2606.00267)) | world-model, diffusion-policy | world-model-pretraining, generative-adversarial-sim-rl, agentic-self-improvement-harness |
 | [`paper/ria-world-model`](../nodes/papers/ria-world-model.md) | 2026-05-19 | [Reason–Imagine–Act: Closed-Loop LLM Decision Making with World Models for Autonomous Driving](https://arxiv.org/abs/2605.24004) ([pdf](https://arxiv.org/pdf/2605.24004) · [code](https://github.com/pku-smart-city/source_code/tree/main/RIA)) | vla, world-model, dual-system | agentic-self-improvement-harness, latent-world-action-reasoning, vla-cot-adaptation |
@@ -106,6 +118,9 @@
 | [`paper/gero-scenario-rollouts`](../nodes/papers/gero-scenario-rollouts.md) | 2026-01-16 | [Generative Scenario Rollouts for End-to-End Autonomous Driving](https://arxiv.org/abs/2601.11475) ([pdf](https://arxiv.org/pdf/2601.11475)) | vla, world-model, rl-e2e | latent-world-action-reasoning, closed-loop-rl-post-training |
 | [`paper/minddrive`](../nodes/papers/minddrive.md) | 2025-12-15 | [MindDrive: A Vision-Language-Action Model for Autonomous Driving via Online Reinforcement Learning](https://arxiv.org/abs/2512.13636) ([pdf](https://arxiv.org/pdf/2512.13636)) | vla, rl-e2e | agentic-self-improvement-harness, closed-loop-rl-post-training, vla-cot-adaptation |
 | [`paper/ad-r1`](../nodes/papers/ad-r1.md) | 2025-11-25 | [AD-R1: Closed-Loop Reinforcement Learning for End-to-End Autonomous Driving with Impartial World Models](https://arxiv.org/abs/2511.20325) ([pdf](https://arxiv.org/pdf/2511.20325)) | rl-e2e, world-model, diffusion-policy | agentic-self-improvement-harness, closed-loop-rl-post-training, world-model-pretraining, 4d-occupancy-bev-pretraining |
+| [`paper/nvidia-alpamayo-r1`](../nodes/papers/nvidia-alpamayo-r1.md) | 2025-10-30 | [Alpamayo-R1: Bridging Reasoning and Action Prediction for Generalizable Autonomous Driving in the Long Tail](https://arxiv.org/abs/2511.00088) ([pdf](https://arxiv.org/pdf/2511.00088) · [code](https://github.com/NVlabs/alpamayo)) | vla, diffusion-policy, rl-e2e | vla-cot-adaptation, truncated-diffusion-planning, closed-loop-rl-post-training, adaptive-vla-efficiency |
+| [`paper/comma-world-model-driving`](../nodes/papers/comma-world-model-driving.md) | 2025-04-27 | [Learning to Drive from a World Model](https://arxiv.org/abs/2504.19077) ([pdf](https://arxiv.org/pdf/2504.19077) · [code](https://github.com/commaai/openpilot)) | world-model, imitation-learning | world-model-pretraining, closed-loop-rl-post-training |
+| [`paper/kesai-carl`](../nodes/papers/kesai-carl.md) | 2025-04-24 | [CaRL: Learning Scalable Planning Policies with Simple Rewards](https://arxiv.org/abs/2504.17838) ([pdf](https://arxiv.org/pdf/2504.17838) · [code](https://github.com/autonomousvision/CaRL)) | rl-e2e | closed-loop-rl-post-training |
 | [`paper/rad`](../nodes/papers/rad.md) | 2025-02-18 | [RAD: Training an End-to-End Autonomous Driving Policy via Reinforcement Learning in a 3DGS World Model](https://arxiv.org/abs/2502.13144) ([pdf](https://arxiv.org/pdf/2502.13144) · [code](https://github.com/hustvl/RAD)) | rl-e2e, world-model | closed-loop-rl-post-training, world-model-pretraining |
 | [`paper/llm-attacker`](../nodes/papers/llm-attacker.md) | 2025-01-27 | [LLM-attacker: Enhancing Closed-loop Adversarial Scenario Generation for Autonomous Driving with Large Language Models](https://arxiv.org/abs/2501.15850) ([pdf](https://arxiv.org/pdf/2501.15850)) | rl-e2e | agentic-self-improvement-harness, generative-adversarial-sim-rl, closed-loop-rl-post-training |
 | [`paper/diffusiondrive`](../nodes/papers/diffusiondrive.md) | 2024-11-22 | [DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving](https://arxiv.org/abs/2411.15139) ([pdf](https://arxiv.org/pdf/2411.15139) · [code](https://github.com/hustvl/DiffusionDrive)) | diffusion-policy, modular-e2e | truncated-diffusion-planning, vectorized-scene-planning |
@@ -122,7 +137,7 @@
 | [`paper/emma`](../nodes/papers/emma.md) | 2024-10-30 | [EMMA: End-to-End Multimodal Model for Autonomous Driving](https://arxiv.org/abs/2410.23262) ([pdf](https://arxiv.org/pdf/2410.23262)) | vla | vla-cot-adaptation |
 | [`paper/uniad`](../nodes/papers/uniad.md) | 2022-12-20 | [Planning-oriented Autonomous Driving (UniAD)](https://arxiv.org/abs/2212.10156) ([pdf](https://arxiv.org/pdf/2212.10156) · [code](https://github.com/OpenDriveLab/UniAD)) | modular-e2e | 4d-occupancy-bev-pretraining |
 
-### `cross-cutting` (8)
+### `cross-cutting` (9)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
@@ -131,6 +146,7 @@
 | [`paper/drivehierarchy`](../nodes/papers/drivehierarchy.md) | 2026-09-25 | [DriveHierarchy: A Benchmark for Diagnosing VLM Driving Capabilities from Open-Loop Understanding to Closed-Loop Execution](https://arxiv.org/abs/2609.31814) ([pdf](https://arxiv.org/pdf/2609.31814)) | vla | - |
 | [`paper/community-driven-data-paradigm`](../nodes/papers/community-driven-data-paradigm.md) | 2026-09-25 | [Autonomous Driving Research Requires a Community-Driven Data Paradigm](https://arxiv.org/abs/2610.08825) ([pdf](https://arxiv.org/pdf/2610.08825)) | imitation-learning | real-synthetic-data-mixing |
 | [`paper/nureasoning`](../nodes/papers/nureasoning.md) | 2026-05-29 | [nuReasoning: A Reasoning-Centric Dataset and Benchmark for Long-Tail Autonomous Driving](https://arxiv.org/abs/2605.31572) ([pdf](https://arxiv.org/pdf/2605.31572)) | vla | - |
+| [`paper/kesai-123d`](../nodes/papers/kesai-123d.md) | 2026-05-08 | [123D: Unifying Multi-Modal Autonomous Driving Data at Scale](https://arxiv.org/abs/2605.08084) ([pdf](https://arxiv.org/pdf/2605.08084) · [code](https://github.com/kesai-labs/py123d)) | imitation-learning, rl-e2e, modular-e2e | real-synthetic-data-mixing, 4d-occupancy-bev-pretraining, closed-loop-rl-post-training |
 | [`paper/bridgesim`](../nodes/papers/bridgesim.md) | 2026-04-12 | [BridgeSim: Unveiling the OL-CL Gap in End-to-End Autonomous Driving](https://arxiv.org/abs/2604.10856) ([pdf](https://arxiv.org/pdf/2604.10856) · [code](https://github.com/VAIL-UCLA/BridgeSim)) | imitation-learning, rl-e2e | - |
 | [`paper/reasoning-planning-disconnect-vlm`](../nodes/papers/reasoning-planning-disconnect-vlm.md) | 2025-10-06 | [More Than Meets the Eye? Uncovering the Reasoning-Planning Disconnect in Training Vision-Language Driving Models](https://arxiv.org/abs/2510.04532) ([pdf](https://arxiv.org/pdf/2510.04532)) | vla | vla-cot-adaptation |
 | [`paper/ad-mlp-ego-status`](../nodes/papers/ad-mlp-ego-status.md) | 2023-12-05 | [Is Ego Status All You Need for Open-Loop End-to-End Autonomous Driving?](https://arxiv.org/abs/2312.03031) ([pdf](https://arxiv.org/pdf/2312.03031)) | imitation-learning | - |
@@ -139,6 +155,10 @@
 
 | ID | Date | Title & Source | Eng Area | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| [`blog/kesai-causality-world-models`](../nodes/blogs/kesai-causality-world-models.md) | 2026-12-13 | [KE:SAI / Kashyap Chitta: Causality in Driving World Models — Editable States & Counterfactual Mixing](https://kashyap7x.substack.com/p/causality-in-driving-world-models) | simulation, data-engine, eval-harness | Exposes causal confounding and policy bias in driving world models trained purely on observational logs, analyzes dual-stream video+state models (BirdDreams, Beyond Pixels), and shows that mixing 25% lightweight render-free counterfactual scene graphs cuts following-car collisions from 32% to 12% and lifts traffic-light responsiveness from 6.5% to 51%. |
+| [`blog/kesai-opengigaflow`](../nodes/blogs/kesai-opengigaflow.md) | 2026-12-03 | [KE:SAI Engineering: OpenGigaflow & OpenGigaflow C++ — Scaling Zero-Shot Self-Play RL to 41M Steps/s](https://kesai.eu/blog/2026-12-03-opengigaflow/) | simulation, training-infra, eval-harness | Releases OpenGigaflow and its pure C++/CUDA successor OpenGigaflow C++, reaching 41.3M agent steps/s on 8 Blackwell GPUs (100x faster than GIGAFLOW) and training zero-shot near-SOTA self-play driving policies in 2h 13m on 8 GPUs or 22h 34m on a single consumer RTX 5090. |
+| [`blog/comma-openpilot-world-model-rl`](../nodes/blogs/comma-openpilot-world-model-rl.md) | 2026-10-23 | [comma.ai Engineering: openpilot 0.11.2 — Chestnut-Class ConvNeXt-XL, 4B World Model & TD3 Residual RL](https://blog.comma.ai/0112release/) | simulation, training-infra, distillation-deployment, architecture, eval-harness | Details comma.ai's production jump to chestnut-class driving models (383M-param ConvNeXt-XL, 15x params / 55x FLOPs), a 4B-parameter world model validated by Kaplan-style scaling laws across 10M segments, and 5-step TD3 residual RL post-training deployed to real cars over a custom USB3-to-PCIe GPU bridge. |
+| [`blog/comma-ml-bugs-driving`](../nodes/blogs/comma-ml-bugs-driving.md) | 2026-09-16 | [comma.ai Engineering: Bugs That Broke Driving (Machine Learning Edition)](https://blog.comma.ai/ml-bugs/) | training-infra, distillation-deployment, architecture, eval-harness | Candid production post-mortem from comma.ai dissecting 11 subtle ML engineering bugs across mixed-precision quantization, memory aliasing/leaks, and distributed training (DDP/FSDP2/NCCL/CUDA graphs) that silently degraded world-model and E2E driving policies. |
 | [`blog/waymo-driver-simulator-critic`](../nodes/blogs/waymo-driver-simulator-critic.md) | 2025-12-09 | [Waymo Engineering: Demonstrably Safe AI via the Driver-Simulator-Critic Flywheel](https://waymo.com/blog/2025/12/demonstrably-safe-ai-for-autonomous-driving) | simulation, data-engine, eval-harness, distillation-deployment, safety-guardrails | Details Waymo's unified AI ecosystem built on the Waymo Foundation Model—combining a Think Fast/Slow hybrid world model, Teacher-to-Student distillation across Driver, Simulator, and Critic, and dual inner-RL / outer-fleet learning flywheels across 100M+ autonomous miles. |
 | [`blog/nvidia-beyond-behavior-cloning`](../nodes/blogs/nvidia-beyond-behavior-cloning.md) | 2025-12-01 | [NVIDIA Research: Beyond Behavior Cloning — A Survey of Closed-Loop Training Techniques for Autonomous Driving](https://research.nvidia.com/publication/2025-12_beyond-behavior-cloning-autonomous-driving-survey-closed-loop-training) | simulation, training-infra, data-engine, eval-harness | NVIDIA Research's comprehensive three-axis taxonomy of closed-loop training for sensor-to-action E2E driving—organizing action generation, environment response generation, and training objectives while mapping key fidelity, cost, and systems coupling trade-offs. |
 | [`blog/nvidia-cosmos-physical-ai`](../nodes/blogs/nvidia-cosmos-physical-ai.md) | 2025-01-06 | [NVIDIA Engineering: Cosmos World Foundation Models & Synthetic Data Pipelines for AV](https://www.nvidia.com/en-us/ai/cosmos/) | simulation, data-engine, training-infra | NVIDIA's engineering blueprint for Physical AI world foundation models (Cosmos): video curation pipelines, diffusion/autoregressive tokenizers, and synthetic long-tail AV data generation. |
@@ -183,8 +203,10 @@
 - `failure_mode/reasoning-planning-disconnect`: **Reasoning-Planning Disconnect & CoT Shortcut Learning in VLAs** _[mid-training, post-training]_ — Driving VLAs often generate plausible textual Chain-of-Thought rationales that do not causally drive trajectory predictions, or over-invoke slow CoT on routine scenes.
 - `failure_mode/sim-to-real-visual-gap`: **Sim-to-Real Visual & Policy-Perception Gap** _[pre-training, post-training]_ — Synthetic simulators and neural renderers exhibit visual/observational shifts that corrupt policy perception and mask true closed-loop driving failures.
 
-### Organizations & Labs (10)
+### Organizations & Labs (12)
+- `org/comma-ai`: **comma.ai** — Open-source end-to-end autonomous driving company behind openpilot, pioneering fleet-scale learned world-model simulation (`commaVQ`) and on-policy RL driving models deployed on real consumer vehicles.
 - `org/horizon-robotics`: **Horizon Robotics & HUST VL** — Industry/academic collaboration behind VAD, VADv2, DiffusionDrive, and 3DGS RL post-training (RAD).
+- `org/kesai`: **KE:SAI (Kyutai ELLIS Scalable Autonomous Intelligence)** — Franco-German open-science physical AI and autonomous driving lab co-founded by Andreas Geiger, Bernhard Schölkopf, Kashyap Chitta, Daniel Dauner, and Bernhard Jaeger (backed by Kyutai, ELLIS Tübingen, and Valeo).
 - `org/nvidia`: **NVIDIA Autonomous Vehicles & Research** — Develops Hydra-MDP, Cosmos World Foundation Models, neural reconstruction simulation, and DRIVE on-car compute.
 - `org/opendrivelab`: **OpenDriveLab (Shanghai AI Lab)** — Open-source autonomous driving lab behind UniAD, DriveLM, Bench2Drive, and OpenScene.
 - `org/qualcomm-ai`: **Qualcomm AI Research** — Develops end-to-end driving policies, latent multi-agent rollouts (MAPLE), generative scenario rollouts (GeRo), and edge-efficient AV stacks.
@@ -199,15 +221,15 @@
 
 | Node ID | Type | Degree | Title |
 | :--- | :--- | ---: | :--- |
-| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 34 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
-| `failure_mode/long-tail-data-scarcity` | `failure_mode` | 32 | Long-Tail Rare Event Scarcity |
-| `failure_mode/causal-confusion` | `failure_mode` | 28 | Causal Confusion & Covariate Shift in Imitation Learning |
-| `technique/vla-cot-adaptation` | `technique` | 27 | VLM/VLA Driving Adaptation with CoT Reasoning & Waypoint Tokenization |
-| `technique/agentic-self-improvement-harness` | `technique` | 25 | Agentic Self-Improvement & Closed-Loop Harness Engineering |
-| `practice/closed-loop-eval-harness` | `practice` | 24 | Closed-Loop & Reactive Simulation Evaluation Over Open-Loop L2 |
-| `practice/agentic-closed-loop-flywheel` | `practice` | 23 | Driver-Simulator-Critic Self-Improvement Flywheel |
-| `technique/closed-loop-rl-post-training` | `technique` | 22 | Closed-Loop & World-Model-in-the-Loop RL Post-Training |
-| `failure_mode/reasoning-planning-disconnect` | `failure_mode` | 21 | Reasoning-Planning Disconnect & CoT Shortcut Learning in VLAs |
-| `failure_mode/inference-latency-bottleneck` | `failure_mode` | 20 | On-Vehicle Inference Latency Bottleneck |
-| `technique/world-model-pretraining` | `technique` | 19 | Generative World Model Pre-Training (Video / 4D Token Forecasting) |
-| `paper/ad-r1` | `paper` | 17 | AD-R1: Closed-Loop Reinforcement Learning for End-to-End Autonomous Driving with Impartial World Models |
+| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 41 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
+| `failure_mode/long-tail-data-scarcity` | `failure_mode` | 40 | Long-Tail Rare Event Scarcity |
+| `failure_mode/causal-confusion` | `failure_mode` | 34 | Causal Confusion & Covariate Shift in Imitation Learning |
+| `practice/closed-loop-eval-harness` | `practice` | 34 | Closed-Loop & Reactive Simulation Evaluation Over Open-Loop L2 |
+| `technique/closed-loop-rl-post-training` | `technique` | 29 | Closed-Loop & World-Model-in-the-Loop RL Post-Training |
+| `practice/agentic-closed-loop-flywheel` | `practice` | 28 | Driver-Simulator-Critic Self-Improvement Flywheel |
+| `technique/agentic-self-improvement-harness` | `technique` | 28 | Agentic Self-Improvement & Closed-Loop Harness Engineering |
+| `technique/vla-cot-adaptation` | `technique` | 28 | VLM/VLA Driving Adaptation with CoT Reasoning & Waypoint Tokenization |
+| `failure_mode/inference-latency-bottleneck` | `failure_mode` | 26 | On-Vehicle Inference Latency Bottleneck |
+| `technique/world-model-pretraining` | `technique` | 26 | Generative World Model Pre-Training (Video / 4D Token Forecasting) |
+| `failure_mode/reasoning-planning-disconnect` | `failure_mode` | 22 | Reasoning-Planning Disconnect & CoT Shortcut Learning in VLAs |
+| `paper/kesai-123d` | `paper` | 20 | 123D: Unifying Multi-Modal Autonomous Driving Data at Scale |
