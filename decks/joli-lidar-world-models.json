@@ -1,0 +1,161 @@
+{
+  "node_id": "paper/joli-lidar-world-models",
+  "generated_from": "https://arxiv.org/html/2612.17126",
+  "slides": {
+    "title": {
+      "title": "JoLI: Boosting Driving World Models with LiDAR Supervision",
+      "subtitle": "Joint RGB-LiDAR World Modeling with Trajectory-Aligned Raxels for Metric Scene Dynamics",
+      "authors": "Stéphane Eilles-Chan Way, Nicolas Sereyjol-Garros, Renaud Marlet, Nermin Samet, Victor Besnier",
+      "venue": "arXiv 2026",
+      "guiding_question": "Can joint 360° LiDAR generation provide metric grounding for driving video world models without requiring LiDAR observations at inference?"
+    },
+    "motivation": {
+      "why_important": [
+        "Autonomous driving world models must predict future observations strictly adhering to planned ego-trajectories and metric physical geometry.",
+        "Accurate rollouts enable safe closed-loop driving policy evaluation, counterfactual scenario testing, and synthetic data generation."
+      ],
+      "prior_limitations": [
+        "Video models rely on camera-derived pseudo-depth restricted to narrow front views, causing noisy geometric supervision.",
+        "Existing models lack geometric awareness outside the camera frustum, failing during sharp turns when previously seen regions reappear.",
+        "Global trajectory conditioning applies uniform waypoint vectors across tokens, ignoring spatially varying per-pixel viewing rays."
+      ],
+      "key_difference": [
+        "JoLI jointly models RGB video and 360° metric LiDAR range images using dual-stream cross-modal attention.",
+        "At inference, JoLI requires only a single initial RGB frame and ego trajectory, needing zero LiDAR inputs."
+      ],
+      "figure": {
+        "path": "assets/decks/joli-lidar-world-models/fig_1.png",
+        "caption": "Figure 1 : Geometry-aware video world models. Existing models generate RGB videos alone or with front-view pseudo-depth supervision while JoLI uses 360° LiDAR geometry to improve video generation via joint RGB-LiDAR mode"
+      }
+    },
+    "method_overview": {
+      "one_liner": "A dual-stream diffusion world model that jointly predicts RGB frames and 360° LiDAR range images conditioned on initial camera latent and raxel trajectory maps.",
+      "inputs": "Single initial RGB frame x₀ and planned ego-vehicle relative trajectory τ (plus text caption).",
+      "outputs": "Future RGB video frames x̂₁:T and synchronized 360° LiDAR range image scans l̂₀:T.",
+      "modules": [
+        "Trajectory Raxel Encoding — Computes 3D camera-origin plus ray-direction vectors per pixel, compressed via frozen RGB VAE.",
+        "Trajectory-Aligned AdaLN — Injects per-token raxel trajectory latents into transformer blocks using spatially matched modulation.",
+        "Dual-Stream Diffusion Backbone — Employs LoRA-adapted branches of a video backbone for parallel RGB and LiDAR denoising.",
+        "Ray-Based Cross-Modal Attention — Coordinates cross-stream geometric feature exchange via a ray-local coordinate system.",
+        "Dedicated LiDAR VAE — Encodes 3-channel range/intensity/validity images using azimuth circular padding."
+      ],
+      "core_equation": "(\\bm{\\alpha}_{i}, \\bm{\\beta}_{i}, \\bm{\\gamma}_{i}) = f(\\bm{z}_{\\text{traj}, i}), \\quad \\bm{h}_{i}^{\\prime} = \\bm{h}_{i} + \\bm{\\gamma}_{i} \\odot \\mathcal{F}((1 + \\bm{\\alpha}_{i}) \\odot \\text{LN}(\\bm{h}_{i}) + \\bm{\\beta}_{i})",
+      "figure": {
+        "path": "assets/decks/joli-lidar-world-models/fig_2.png",
+        "caption": "Figure 2 : Joint RGB-LiDAR generation at inference. Two LoRA-adapted streams of the same video backbone denoise RGB latents, conditioned on the initial-frame latent 𝒄 0 \\bm{c}_{0} , and noisy LiDAR latents. Trajectory-al"
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Raxel maps encode ray origins and unit directions r_{t,p} = o_t + d_{t,p} in initial ego coordinates.",
+        "Trajectory-aligned AdaLN preserves token-to-token spatial and temporal alignment, modulating features without heavy cross-attention layers.",
+        "Ray-local coordinate frames align disparate RGB and LiDAR fields of view without relying on camera-specific axes.",
+        "LiDAR VAE fine-tunes with circular padding across the azimuth dimension to enforce 360° horizontal spatial continuity."
+      ],
+      "training_stages": [
+        "Pre-training: Video foundation backbone and autoencoders initialized from general-purpose video models.",
+        "LiDAR Autoencoder Tuning: Range-image VAE fine-tuned on range, intensity, and validity channels with circular padding.",
+        "Joint Diffusion Training: Dual-stream LoRA weights and cross-modal attention trained end-to-end on paired RGB-LiDAR driving sequences."
+      ],
+      "losses": [
+        "Diffusion flow-matching / score-matching denoising losses applied jointly across RGB and LiDAR latent spaces."
+      ],
+      "figure": {
+        "path": "assets/decks/joli-lidar-world-models/fig_3.png",
+        "caption": "Figure 5 : Multi-camera architecture. The RGB stream applies intra-camera self-attention followed by inter-camera self-attention (purple). The remaining components follow Fig. 2 ; all camera views share the RGB-stream we"
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "nuScenes",
+        "Waymo Open Dataset (WOD)",
+        "OpenDV (Zero-Shot)",
+        "PhysicalAI"
+      ],
+      "table": {
+        "caption": "Trajectory adherence ADE (m) and visual quality on nuScenes",
+        "headers": [
+          "Model",
+          "Cond. Frames",
+          "ADE (m) ↓",
+          "Short FVD ↓",
+          "Long FVD ↓"
+        ],
+        "rows": [
+          [
+            "Vista",
+            "1",
+            "3.01",
+            "89.40",
+            "n/a"
+          ],
+          [
+            "GEM",
+            "1",
+            "4.91",
+            "158.50",
+            "n/a"
+          ],
+          [
+            "Epona",
+            "10",
+            "1.59",
+            "n/a",
+            "82.80"
+          ],
+          [
+            "Orbis 2",
+            "5+5",
+            "1.35",
+            "n/a",
+            "n/a"
+          ],
+          [
+            "JoLI LTX",
+            "1",
+            "1.07",
+            "69.86",
+            "93.10"
+          ],
+          [
+            "JoLI PAI",
+            "1",
+            "1.28",
+            "73.52",
+            "111.45"
+          ],
+          [
+            "JoLI WAN",
+            "1",
+            "0.98",
+            "59.24",
+            "81.32"
+          ]
+        ]
+      },
+      "key_insights": [
+        "JoLI WAN achieves state-of-the-art video quality on nuScenes with an FVD of 59.24 and ADE of 0.98 m.",
+        "Reduces trajectory adherence error by 43% on nuScenes (0.98 m vs 1.35 m) and 22% on WOD over strong baselines.",
+        "LiDAR cross-modal supervision yields 13% visual quality gain and 31% ADE improvement over RGB-only ablation.",
+        "Performs robustly under extreme counterfactual yaw-rate and speed scaling without trajectory drift."
+      ],
+      "figure": {
+        "path": "assets/decks/joli-lidar-world-models/fig_4.png",
+        "caption": "Figure 8 : Qualitative comparison on nuScenes. A turning sequence conditioned on the ground-truth trajectory. Rows show the real video, JoLI WAN , Orbis 2, Epona, and UniFuture. The first five columns show frames at 0, 1"
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First open dual-stream driving world model integrating 360° LiDAR metric geometry into video generation.",
+        "Spatially explicit trajectory conditioning via raxels prevents scale drift and hallucinated turns.",
+        "Zero LiDAR requirement at inference makes the model deployable with standard single-camera video inputs."
+      ],
+      "limitations": [
+        "Requires synchronized 360° LiDAR point clouds alongside RGB sequences during training.",
+        "Range-image representation elevation resolution is restricted by physical LiDAR beam counts."
+      ],
+      "engineering_verdict": "Essential blueprint for autonomous driving simulators: shows multimodal 3D grounding during training fixes video drift without adding runtime inference sensor dependencies.",
+      "discussion_question": "Can joint RGB-LiDAR latent rollouts eliminate the need for separate NeRF/3DGS renderers in closed-loop autonomous driving policy evaluation?"
+    }
+  }
+}
