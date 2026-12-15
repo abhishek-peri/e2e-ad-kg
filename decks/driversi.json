@@ -1,0 +1,120 @@
+{
+  "node_id": "paper/driversi",
+  "generated_from": "https://arxiv.org/html/2612.22613",
+  "slides": {
+    "title": {
+      "title": "DriveRSI: Recursive Self-Improvement of World Action Models",
+      "subtitle": "Closing the loop by unifying policy, simulator, and evaluator in one WAM",
+      "authors": "Zhenjie Yang, Xinqi Wang, Haochen Tian, Caojun Wang, Shaofeng Zhang, Xiaosong Jia",
+      "venue": "arXiv 2026",
+      "guiding_question": "Can a single world action model improve its own driving policy through recursive self-play without external simulators?"
+    },
+    "motivation": {
+      "why_important": [
+        "WAMs anticipate future dynamics, providing a foundation for autonomous self-correction.",
+        "Reduces reliance on massive human demonstration sets via synthetic self-improvement."
+      ],
+      "prior_limitations": [
+        "Imagination is often discarded at inference or used only as a training target.",
+        "Post-training relies on fixed external evaluators or hand-designed rules."
+      ],
+      "key_difference": [
+        "Unifies policy, simulator, and evaluator into a single MoT architecture.",
+        "Implements a recursive failure-set-driven loop for joint role improvement."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi/fig_1.png",
+        "caption": "Figure 1 : Comparison of Imagination Usage in Driving World Action Models. (a) Existing WAMs use the imagined future as a training target or as a condition for the action. (b) RL post-training relies on hand-designed rew"
+      }
+    },
+    "method_overview": {
+      "one_liner": "A recursive self-improvement framework using a mixture-of-transformers (MoT) to unify policy, simulator, and evaluator.",
+      "inputs": "Current observations (Ot) and ego information (Et).",
+      "outputs": "Candidate trajectories (A) and future scene dynamics (Oτ).",
+      "modules": [
+        "Policy — generates candidate trajectories via SDE sampling.",
+        "Simulator — imagines future scene dynamics conditioned on actions.",
+        "Evaluator — assesses candidate trajectories using imagined futures.",
+        "Joint Attention — enables evaluator to distinguish subtle outcome differences."
+      ],
+      "core_equation": "qθ(Vτ | Ot, Et, Aτ, Oτ)",
+      "figure": {
+        "path": "assets/decks/driversi/fig_2.png",
+        "caption": "Figure 2 : Overview of DriveRSI . (a) The policy, the simulator and the evaluator share a causally masked joint attention. (b) Step I (Failure Mining) probes the training scenes and selects the failure sets of the three "
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Failure Mining: Probes model on training scenes to collect failure sets.",
+        "Joint Post-Training: Optimizes policy using Group Relative Policy Optimization (GRPO).",
+        "Consensus Advantage: Evaluator can only withdraw reinforcement to prevent exploitation.",
+        "Recursive Loop: Increases exploration strength (η) in each round to expose new failures."
+      ],
+      "training_stages": [
+        "Pre-training: Learning joint world-action representations over multi-view video.",
+        "Post-training: Iterative failure-set-driven refinement of policy and evaluator."
+      ],
+      "losses": [
+        "Flow-GRPO objective for policy optimization.",
+        "BCE loss for evaluator prediction of driving metrics (NC, DAC, TTC)."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi/fig_3.png",
+        "caption": "Figure 7 : Sensitivity of the evaluator’s outputs to the imagined future . Each row shows a candidate and the Grad × \\times Input magnitude of its NC, TTC and DAC logits with respect to the imagined future (each normaliz"
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "NAVSIM (navtest, navhard)",
+        "HUGSIM"
+      ],
+      "table": {
+        "caption": "Performance on NAVSIM navtest and navhard",
+        "headers": [
+          "Method",
+          "navtest (PDMS)",
+          "navhard (EPDMS)"
+        ],
+        "rows": [
+          [
+            "HAD-L",
+            "88.5",
+            "32.3"
+          ],
+          [
+            "DriveRSI",
+            "92.1",
+            "40.1"
+          ],
+          [
+            "DriveRSI-Scale",
+            "92.2",
+            "45.1"
+          ]
+        ]
+      },
+      "key_insights": [
+        "DriveRSI achieves SOTA on NAVSIM navtest with 92.1 PDMS.",
+        "Recursive rounds consistently improve performance from 90.3 (pre-trained) to 92.2.",
+        "Evaluator consensus effectively limits policy exploitation of model errors."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi/fig_4.png",
+        "caption": "Figure 6 : Discrimination of near-identical candidates by the evaluator in two navtrain scenes . Each zoom shows the ego footprints at t + 2.5 t{+}2.5 s of the selected candidate (blue) and an unsafe one (red) under the "
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First RSI framework for driving WAMs.",
+        "No video generation required at inference time.",
+        "Scalable improvement via synthetic SimScale data."
+      ],
+      "limitations": [
+        "Potential for compounding world model hallucinations if not filtered.",
+        "Evaluator lag requires careful anchor management."
+      ],
+      "engineering_verdict": "Highly promising for reducing human data dependency in E2E driving; requires robust value filtering to ensure safety.",
+      "discussion_question": "How can we further mitigate the risk of the policy exploiting the evaluator's latent biases in long-horizon rollouts?"
+    }
+  }
+}

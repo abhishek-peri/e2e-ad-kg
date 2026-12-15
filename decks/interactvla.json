@@ -1,0 +1,114 @@
+{
+  "node_id": "paper/interactvla",
+  "generated_from": "https://arxiv.org/html/2612.14504",
+  "slides": {
+    "title": {
+      "title": "InteractVLA",
+      "subtitle": "Self-Improving Autonomous Driving through Imagined Interaction",
+      "authors": "Pin Tang, Guoqing Wang, Xiangxuan Ren, Haoyu Zhao, Guodongfang Zhao, Liping Hou, Chao Ma",
+      "venue": "arXiv:2612.14504",
+      "guiding_question": "How can driving models acquire sufficient interaction experience for self-improvement without extensive real-world trial and error?"
+    },
+    "motivation": {
+      "why_important": [
+        "VLA models show strong planning potential but are confined to fixed offline demonstrations.",
+        "Self-improving policies must learn from states and outcomes induced by their own decisions."
+      ],
+      "prior_limitations": [
+        "Offline VLA fine-tuning suffers from covariate shift because policies never experience suboptimal consequences.",
+        "Decision-centric world models use future predictions only for auxiliary reasoning or trajectory selection."
+      ],
+      "key_difference": [
+        "Explicitly closes the loop by turning action-conditioned future transitions into multi-step policy-induced experience."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "InteractVLA integrates an Asymmetric Action-Transition Dual Transformer to generate multi-step imagined rollouts for self-supervised policy optimization.",
+      "inputs": "Logged driving observations and expert action tokens",
+      "outputs": "Optimized continuous driving trajectories and action tokens",
+      "modules": [
+        "Action Pathway — VLA predicting discrete action tokens and decoded continuous trajectories",
+        "Transition Pathway — Lightweight model predicting compact scene transition tokens",
+        "Asymmetric Dual Transformer — Enforces unidirectional attention from transition queries to action representations",
+        "Interaction-Aware Feedback — Adaptively combines replay-based evaluation with learned visual correspondence"
+      ],
+      "core_equation": "M = [M_causal, -\\infty; 0, 0]",
+      "figure": {
+        "path": "assets/decks/interactvla/fig_1.png",
+        "caption": "Figure 2 : Asymmetric Action-Transition Dual Transformer. The VLA predicts action tokens, which are decoded into a continuous driving trajectory. Transition queries attend to action representations and predict transition"
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Represents scene changes using compact discrete transition tokens rather than costly full pixel-space frames.",
+        "Employs an asymmetric attention mask where actions remain independent of transition representations.",
+        "Uses interaction-specific return-to-go to propagate feedback across steps for GRPO policy optimization."
+      ],
+      "training_stages": [
+        "Stage I: Jointly initializes action and transition prediction on logged driving data.",
+        "Stage II: Learns interaction-aware trajectory feedback beyond the logged context.",
+        "Stage III: Performs policy optimization from multi-step imagined interactions using GRPO."
+      ],
+      "losses": [
+        "Supervised action token loss and transition token target loss during initialization.",
+        "Group-Relative Policy Optimization (GRPO) reward over multi-step imagined experience."
+      ],
+      "figure": {
+        "path": "assets/decks/interactvla/fig_2.png",
+        "caption": "Figure 3 : Three-stage training pipeline of InteractVLA. Stage I jointly initializes action and transition prediction. Stage II learns interaction-aware trajectory feedback. Stage III performs policy optimization from mu"
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "NAVSIM v1",
+        "NAVSIM v2",
+        "NAVHARD",
+        "Bench2Drive"
+      ],
+      "table": {
+        "caption": "Comparison on Bench2Drive and NAVSIM Continuation Settings",
+        "headers": [
+          "Method",
+          "Driving Score ↑",
+          "Success Rate (%) ↑",
+          "NAVHARD ↑"
+        ],
+        "rows": [
+          [
+            "LinkVLA [59]",
+            "91.01",
+            "74.55",
+            "-"
+          ],
+          [
+            "InteractVLA",
+            "91.13",
+            "76.27",
+            "41.2"
+          ]
+        ]
+      },
+      "key_insights": [
+        "Achieves 93.2 PDMS on standard NAVSIM and a Driving Score of 91.13 on Bench2Drive.",
+        "Reaches 88.3 PDMS under 5-second continued planning on NAVSIM, outperforming DynVLA by 8.4 points.",
+        "Ablation shows removing interaction-aware feedback degrades 5s PDMS by 6.9 points."
+      ],
+      "figure": {
+        "path": "assets/decks/interactvla/fig_3.png",
+        "caption": "Figure 6 : Qualitative comparison between DynVLA and InteractVLA. Representative driving scenes and the corresponding predicted ego trajectories are visualized in BEV. InteractVLA exhibits more consistent trajectory pred"
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Bridges the open-loop to closed-loop performance gap via policy-induced imagined interactions.",
+        "Eliminates the need for expensive image reconstruction by leveraging compact token representations."
+      ],
+      "limitations": [
+        "Policy may behave conservatively in dense traffic and turning scenarios.",
+        "Can deviate from ground truth or overlook latent risks from surrounding vehicles in complex scenes."
+      ],
+      "engineering_verdict": "The transition pathway is removed entirely at inference, making the deployed VLA highly efficient while retaining the benefits of world-model pre-training.",
+      "discussion_question": "How can interaction-aware feedback remain robust when imagined trajectories diverge significantly from the distribution of logged training data over long horizons?"
+    }
+  }
+}

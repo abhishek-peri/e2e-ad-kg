@@ -1,0 +1,122 @@
+{
+  "node_id": "paper/drivedistill",
+  "generated_from": "https://arxiv.org/html/2612.21380",
+  "slides": {
+    "title": {
+      "title": "DriveDistill: A Unified Distillation Framework for Real-Time Autonomous Driving with Vision-Language-Action Models",
+      "subtitle": "Transferring multi-modal VLA intelligence into real-time student models via offline-to-on-policy distillation and decoupled post-hoc reasoning",
+      "authors": "Xiangyu Huang, Zhenlin Hua, Qiaoan Shen, Han Zhou, Shounak Sural, Ragunathan Rajkumar",
+      "venue": "arXiv 2026",
+      "guiding_question": "How can we distill heavyweight VLA teacher models into lightweight student architectures for real-time vehicular deployment without sacrificing driving safety or language interpretability?"
+    },
+    "motivation": {
+      "why_important": [
+        "Vision-Language-Action (VLA) models unify perception, reasoning, and planning but suffer from severe autoregressive inference latency.",
+        "On-vehicle deployment requires real-time action prediction while preserving transparent natural-language reasoning capabilities."
+      ],
+      "prior_limitations": [
+        "Heavyweight multimodal backbones and sequential token generation cause massive computational bottlenecks and high latency.",
+        "Existing distillation methods focus on specific architectures, overlooking language preservation and student rollout mismatch."
+      ],
+      "key_difference": [
+        "Unified offline multi-level distillation combined with on-policy refinement across both driving actions and language generation.",
+        "Decoupled post-hoc language branch that generates driving explanations without adding latency to time-critical control."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "DriveDistill transfers VLA teacher capabilities to a compact student via multi-level offline distillation and on-policy refinement, decoupling real-time trajectory planning from post-hoc language explanation.",
+      "inputs": "Visual observations, ego information, and route context",
+      "outputs": "Non-autoregressive trajectory waypoints and optional post-hoc language commentary",
+      "modules": [
+        "Visual & Feature Alignment — Aligns student visual tokens and intermediate driving features with teacher representations using projection layers.",
+        "Trajectory & Ground-Truth Supervision — Combines teacher waypoint imitation with expert ground-truth trajectory regression.",
+        "Multimodal On-Policy Refinement — Corrects student rollout distribution shift via teacher relabeling on visited states and generated prefixes.",
+        "Decoupled Language Branch — Generates post-hoc textual commentary from logged observations without interfering with the planning loop."
+      ],
+      "core_equation": "ℒ_{drive}^{off} = \\lambda_{gt}ℒ_{gt} + \\lambda_{v}ℒ_{vision} + \\lambda_{f}ℒ_{feature} + \\lambda_{w}ℒ_{waypoint} + \\lambda_{s}ℒ_{state}"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Architecture-adaptive projections reconcile differing token lengths, feature dimensions, and backbone designs between heterogeneous teachers and students.",
+        "Non-autoregressive waypoint prediction executes entire future trajectories in a single forward pass without sequential decoding.",
+        "On-policy action distillation queries the frozen teacher on student-visited CARLA rollout states to mitigate exposure bias."
+      ],
+      "training_stages": [
+        "Mid-Training Stage 1: Offline multi-level distillation across visual representations, intermediate driving features, waypoints, and language tokens.",
+        "Mid-Training Stage 2: On-policy distillation and refinement using teacher supervision on student-visited states and generated prefixes.",
+        "Sequential Branch Training: The driving backbone is trained first and frozen before training the separate post-hoc language branch."
+      ],
+      "losses": [
+        "Feature and visual MSE loss for intermediate representations.",
+        "Masked trajectory waypoint regression and ground-truth imitation loss.",
+        "Cross-entropy and temperature-scaled KL divergence losses for language distribution matching."
+      ]
+    },
+    "experiments": {
+      "benchmarks": [
+        "Bench2Drive",
+        "nuScenes",
+        "CARLA simulator"
+      ],
+      "table": {
+        "caption": "Ablation study of offline and on-policy distillation stages on Bench2Drive / CARLA",
+        "headers": [
+          "Setting",
+          "Offline KD",
+          "On-policy KD",
+          "Commentary Quality ↑",
+          "Driving Score ↑",
+          "Success (%) ↑"
+        ],
+        "rows": [
+          [
+            "GT only",
+            "—",
+            "—",
+            "77.45",
+            "82.02",
+            "58.64"
+          ],
+          [
+            "+ Offline KD",
+            "✓",
+            "—",
+            "79.36",
+            "85.35",
+            "64.55"
+          ],
+          [
+            "+ On-policy KD",
+            "✓",
+            "✓",
+            "81.42",
+            "87.08",
+            "65.91"
+          ]
+        ]
+      },
+      "key_insights": [
+        "Distilled vision-only SimLingo achieves a 60.4× speedup (17.48 ms/frame) while retaining an 87.08 driving score versus 87.75 for the teacher.",
+        "Adding on-policy KD improves driving score from 85.35 to 87.08 and success rate from 64.55% to 65.91% over offline-only distillation.",
+        "OmniDrive student achieves an 8.1× vision-language speedup and 12.3× vision-only speedup while maintaining robust planning performance."
+      ],
+      "figure": {
+        "path": "assets/decks/drivedistill/fig_1.png",
+        "caption": "Figure A1: Additional qualitative driving comparison of SimLingo and DriveDistill-SimLingo under various driving scenarios."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First framework to unify on-policy distillation across both driving action prediction and autoregressive language generation.",
+        "Decouples time-critical control from optional post-hoc language reasoning, achieving up to 60.4× inference acceleration.",
+        "Generalizable across structurally distinct VLA architectures such as SimLingo and OmniDrive."
+      ],
+      "limitations": [
+        "Requires closed-loop simulator rollouts for on-policy action distillation, increasing data collection and training overhead.",
+        "Post-hoc language branch relies on logged observations and does not provide synchronous, real-time linguistic reasoning during control."
+      ],
+      "engineering_verdict": "DriveDistill successfully resolves the core inference latency bottleneck of VLAs, offering a production-ready paradigm for deploying high-performance end-to-end driving models.",
+      "discussion_question": "How does decoupling post-hoc language generation from real-time control impact safety in rare corner cases where immediate linguistic explainability is desired?"
+    }
+  }
+}
