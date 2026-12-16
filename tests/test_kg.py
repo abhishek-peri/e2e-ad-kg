@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -297,6 +299,108 @@ class TestSixSlideDecks(unittest.TestCase):
                 self.assertIn("Q\u0302", s3_xml)
                 self.assertIn("γ", s3_xml)
                 self.assertIn("𝔼", s3_xml)
+
+
+class TestMcpServer(unittest.TestCase):
+    def test_mcp_stdio_handshake_tools_resources_and_security(self) -> None:
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "mcp_server.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdin is not None and proc.stdout is not None
+
+        def rpc(req: dict) -> dict:
+            proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
+            proc.stdin.flush()
+            line = proc.stdout.readline().decode("utf-8")
+            self.assertTrue(line.strip(), "Expected JSON-RPC response line")
+            return json.loads(line)
+
+        try:
+            init = rpc({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test", "version": "1.0"}},
+            })
+            self.assertEqual(init["result"]["serverInfo"]["name"], "e2e-ad-kg")
+
+            # Notification (no response expected)
+            proc.stdin.write((json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n").encode("utf-8"))
+            proc.stdin.flush()
+
+            tools_resp = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+            tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
+            self.assertIn("kg_overview", tool_names)
+            self.assertIn("kg_search", tool_names)
+            self.assertIn("kg_query", tool_names)
+            self.assertIn("kg_get_deck", tool_names)
+            self.assertIn("kg_shortest_path", tool_names)
+
+            # Overview call
+            ov = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "kg_overview", "arguments": {}}})
+            self.assertFalse(ov["result"]["isError"])
+            ov_data = json.loads(ov["result"]["content"][0]["text"])
+            self.assertGreaterEqual(ov_data["total_nodes"], 100)
+            self.assertGreaterEqual(ov_data["total_6slide_decks"], 70)
+
+            # Structured query call (2026 KE:SAI works)
+            qr = rpc({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "kg_query", "arguments": {"org": "kesai", "year": "2026"}},
+            })
+            self.assertFalse(qr["result"]["isError"])
+            qr_data = json.loads(qr["result"]["content"][0]["text"])
+            self.assertGreaterEqual(qr_data["count"], 2)
+
+            # 6-slide deck fetch
+            dk = rpc({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "kg_get_deck", "arguments": {"node_id": "rose-drive"}},
+            })
+            self.assertFalse(dk["result"]["isError"])
+            dk_data = json.loads(dk["result"]["content"][0]["text"])
+            self.assertEqual(dk_data["node_id"], "paper/rose-drive")
+            self.assertIn("method_overview", dk_data["slides"])
+
+            # Shortest path
+            sp = rpc({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "kg_shortest_path", "arguments": {"source_id": "paper/uniad", "target_id": "paper/rose-drive"}},
+            })
+            self.assertFalse(sp["result"]["isError"])
+            sp_data = json.loads(sp["result"]["content"][0]["text"])
+            self.assertTrue(sp_data["connected"])
+
+            # Path traversal security check
+            bad = rpc({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "kg_get_deck", "arguments": {"node_id": "../../etc/passwd"}},
+            })
+            self.assertTrue(bad["result"]["isError"])
+
+            # Resources read
+            res_read = rpc({"jsonrpc": "2.0", "id": 8, "method": "resources/read", "params": {"uri": "kg://ontology"}})
+            self.assertIn("node_types", res_read["result"]["contents"][0]["text"])
+        finally:
+            if proc.stdin:
+                proc.stdin.close()
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+            proc.terminate()
+            proc.wait(timeout=5)
 
 
 if __name__ == "__main__":

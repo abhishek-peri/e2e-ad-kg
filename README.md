@@ -3,9 +3,27 @@
 A Git-backed, **Markdown-first + Compiled SQLite/Graph** knowledge graph tracking **Pre-training**, **Mid-training**, and **Post-training** research papers alongside **Engineering Blogs & Production Practices** for End-to-End Autonomous Driving.
 
 - **Zero external dependencies**: Runs on stock Python 3.10+ (`sqlite3` with FTS5 + built-in YAML parser).
-- **Agent-native**: Ships with `.agents/skills/e2e-ad-kg/SKILL.md`, a 1-read `built/INDEX.md` map, strict schema validation, and a structured CLI (`scripts/kg.py`).
+- **Agent-native + MCP Server**: Ships with a zero-dependency stdio **Model Context Protocol (MCP)** server (`scripts/mcp_server.py` exposing 11 tools + 3 resources), `.agents/skills/e2e-ad-kg/SKILL.md`, a 1-read `built/INDEX.md` map, strict schema validation, and a structured CLI (`scripts/kg.py`).
+- **6-Slide Visual Briefs + `.pptx` Export**: Every paper and engineering blog includes an interactive Apple Keynote-style 6-slide brief (`decks/*.json`) and editable 16:9 PowerPoint export (`scripts/export_pptx.py`).
 - **Obsidian-compatible**: Every node in `nodes/` is standard Markdown with YAML frontmatter and `[[wikilinks]]`.
 - **Interactive web explorer**: Self-contained HTML5 graph explorer (`built/graph.html`) ready for offline use or free GitHub Pages hosting.
+
+## Connect via MCP (Antigravity, Claude Code, Cursor, Gemini CLI)
+
+Add the following to your agent's MCP config (for Antigravity: `~/.gemini/config/mcp_config.json`; see `mcp_config.example.json`):
+
+```json
+{
+  "mcpServers": {
+    "e2e-ad-kg": {
+      "command": "python3",
+      "args": ["/ABSOLUTE/PATH/TO/e2e-ad-kg/scripts/mcp_server.py"]
+    }
+  }
+}
+```
+
+Available MCP tools: `kg_overview`, `kg_search`, `kg_query`, `kg_get_node`, `kg_get_deck` (6-slide visual brief), `kg_neighbors`, `kg_lineage`, `kg_shortest_path`, `kg_benchmark`, `kg_gaps`, and `kg_validate_and_rebuild`. Resources: `kg://index`, `kg://ontology`, `kg://deck-schema`.
 
 ## Quick Start (Local)
 

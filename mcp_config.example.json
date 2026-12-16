@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "e2e-ad-kg": {
+      "command": "python3",
+      "args": ["/ABSOLUTE/PATH/TO/e2e-ad-kg/scripts/mcp_server.py"]
+    }
+  }
+}
