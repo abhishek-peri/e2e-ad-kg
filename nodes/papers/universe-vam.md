@@ -14,7 +14,7 @@ tags: [neurips-2026, world-action-model, dit, visibility-mask, fast-inference]
 summary: "A unified Video-Action Diffusion Transformer (DiT) using a Modality-Decoupling Visibility Mask so video pre-training supervises shared action parameters while inference skips costly video generation."
 edges:
   builds_on: [paper/gaia-1, paper/diffusiondrive]
-  uses_technique: [technique/world-model-pretraining, technique/latent-world-action-reasoning]
+  uses_technique: [technique/flow-matching-e2e-driving, technique/world-model-pretraining, technique/latent-world-action-reasoning]
   addresses_failure_mode: [failure_mode/inference-latency-bottleneck, failure_mode/long-tail-data-scarcity]
   authored_by_org: [org/xiaomi-mlab]
 ---

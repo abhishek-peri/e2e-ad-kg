@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/maneuverflow",
+  "generated_from": "https://arxiv.org/html/2610.13409",
+  "slides": {
+    "title": {
+      "title": "ManeuverFlow: Maneuver Hypothesis Generation with Future Evidence for Trajectory Evaluation and Refinement in End-to-End Autonomous Driving",
+      "subtitle": "Unifying maneuver-routed one-step MeanFlow hypothesis generation, shared future BEV world-model verification, and evidence-coupled Frenet refinement",
+      "guiding_question": "How can an end-to-end planner generate scene-relevant, mode-distinct trajectory hypotheses in one step under a fixed budget and use shared future world-model evidence to verify, refine, and select them?",
+      "authors": "Yuhao Wei, Yong Chen, Chen Yang, Yingchen Wang, Delin Ouyang, Lingfeng Qi, Qi Lan, Zhanhua Zhang, Jie Li, Guofa Li (Chongqing University, Geely Automotive Research Institute)",
+      "venue": "arXiv",
+      "date": "2026-10-09",
+      "visual_tags": ["Mid/Post-Training", "MeanFlow + MoE", "World Model", "Frenet Refinement", "NAVSIM & WorldEngine"]
+    },
+    "motivation": {
+      "why_important": [
+        "Complex driving scenes require keeping explicit, mode-distinct trajectory hypotheses alive through evaluation and geometric refinement rather than collapsing them prematurely.",
+        "Retrospective oracle analysis on 12,146 NAVSIM scenes shows larger candidate pools expose higher-scoring plans, making budget-efficient hypothesis generation and local refinement critical."
+      ],
+      "prior_limitations": [
+        "Unstructured multi-query regressors concentrate in redundant trajectory regions and risk mode collapse, while fixed-anchor vocabularies waste candidate budget on scene-irrelevant modes.",
+        "MeanFuser generates one-step MeanFlow proposals but fuses them into a single trajectory via ARM, destroying explicit candidates for downstream future-evidence evaluation and refinement.",
+        "World-model evaluators like WoTE run one recurrent future BEV rollout per candidate, scaling computation linearly with candidate count."
+      ],
+      "key_difference": [
+        "Introduces a Hypothesize-Verify-Improve lifecycle: scene-conditioned M-GMP allocates N=64 candidates across Top-3 motion families (98.30% recall@3) and a 6-block DiT-MoE MeanFlow field (M3F) transports them in one step.",
+        "Predicts a single candidate-independent 4-step (1-4 s) future BEV field once per step and queries path-specific Trajectory Evidence Memory along every candidate for both Metric Prism PDM scoring and Evidence-Coupled Frenet Refinement (ECFR)."
+      ],
+      "figure": {
+        "path": "assets/decks/maneuverflow/fig_1.jpg",
+        "caption": "Fig. 1 — Candidate-based planning paradigms: (a) unstructured queries scored from current features, (b) per-candidate world-model rollouts, and (c) ManeuverFlow's maneuver-structured generation, shared-future evidence, and Frenet refinement."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Route N=64 noise samples from Top-3 maneuver Gaussians through a one-step DiT-MoE MeanFlow field, probe a single shared 4s future BEV field for Metric Prism scoring, refine top R=N/4 candidates in Frenet frame, and jointly re-score.",
+      "inputs": "3 front camera views + ego state + navigation command (camera-only LTF) or plus LiDAR BEV raster (TF) using a ResNet-34 TransFuser encoder.",
+      "outputs": "Highest-scoring 4-second (8-waypoint) trajectory selected from the fixed-size pool combining Frenet-refined and retained unrefined hypotheses.",
+      "modules": [
+        "Maneuver Gaussian Mixture Prior (M-GMP): Partitions expert trajectories into 8 semantic motion families (Stop/Crawl, Cruise, Accel, Decel, Left/Right Lane Change, Left/Right Turn); routes Top-k=3 families per scene.",
+        "Maneuver-Mixture MeanFlow Field (M3F): 6-block DiT-MoE (d=256, 8 maneuver-routed FFN experts/block, AdaLN time modulation) trained with Improved Mean Flows (iMF) for 1-step transport.",
+        "Shared Future BEV World Model & Trajectory Probe: Recurrent predictor forecasts 4 absolute + 4 residual future BEV states (1-4 s) once per step; learned probe samples path-aligned Trajectory Evidence Memory E_{n,i}.",
+        "Metric Prism & ECFR: 4-layer set Transformer (d=512) predicts 5 PDM factors for pre-scoring; 2-layer Frenet Transformer (ECFR) refines top R=16 candidates using E_{n,i}, which then compete with retained bases under Metric Prism."
+      ],
+      "core_equation": "tau_{n,i} = Gamma^{-1}(e_{n,i} - u_theta(e_{n,i}, 0, 1 | C_n, w_{n,i}^man));   tau_tilde = U_F(tau_{n,i}, R_eta(tau_{n,i}, E_{n,i}))",
+      "figure": {
+        "path": "assets/decks/maneuverflow/fig_3.jpg",
+        "caption": "Fig. 3 — Overall ManeuverFlow pipeline: M-GMP routing and one-step M3F base generation, shared future BEV evidence probing for Metric Prism pre-scoring, ECFR Frenet refinement, and joint re-scoring."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Maneuver-Routed DiT-MoE (M3F): Beats a parameter-count-matched Dense-XL MeanFlow control by +0.44 PDMS under the same M-GMP-8 prior, proving mode-specific expert routing adds genuine inductive bias; M-GMP-8 beats KMeans-8 by +0.54 PDMS.",
+        "Amortized Shared Future Evidence: Querying one shared 1-4 s future BEV field instead of per-candidate rollouts adds +1.58 PDMS and +2.29 EP pre-refinement (+0.55 PDMS / +0.86 EP after ECFR) at constant rollout cost.",
+        "Competitive Pool Refinement (ECFR): Supervising Frenet residuals toward the highest-scoring same-maneuver candidate and jointly re-scoring refined + retained bases adds +0.65 PDMS and +0.95 EP without degrading safe base candidates."
+      ],
+      "training_stages": [
+        "Stage 1 (60 Epochs, 4x RTX 4090, NAVSIM navtrain): Trains ResNet-34 perception, auxiliary map/agent/maneuver heads, and M3F (AdamW, wd=0.1, batch 32, lr=4e-4).",
+        "Stage 2 (10 Epochs, Joint Lifecycle Optimization): Unfreezes all inference-time modules (lr=2e-4, 0.2x scale for perception/M3F) on 64 online candidates/scene with detached stop-gradient future BEV targets, NAVSIM v1 factor labels, and same-maneuver Frenet targets."
+      ],
+      "losses": [
+        "Stage 1: L_aux (L_map + L_agent + L_man) + 4 * L_M3F (iMF boundary-velocity JVP L1 loss).",
+        "Stage 2: L_joint = 1*L_aux + 4*L_M3F + 2*L_verify + 2*L_ref, where L_verify combines masked Smooth-L1/cosine future-BEV loss with weighted BCE PDM-factor scoring and L_ref is Frenet Smooth-L1 (alpha_ref=5)."
+      ],
+      "figure": {
+        "path": "assets/decks/maneuverflow/fig_4.jpg",
+        "caption": "Fig. 4 — M3F DiT-MoE block: trajectory tokens attend sequentially to BEV/ego and agent memories under time-interval AdaLN modulation before routing through 8 maneuver-specific FFN experts."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest (PDMS, ResNet-34)", "NAVSIM v2 navtest Zero-Shot (EPDMS, ResNet-34)", "WorldEngine 3DGS Closed-Loop (288 High-Risk Scenarios, Log & IDM Traffic)"],
+      "key_insights": [
+        "Hits 90.58 PDMS (TF) and 89.98 PDMS (camera-only LTF) on NAVSIM v1, and 90.14 EPDMS (TF) / 89.70 EPDMS (LTF, highest NC 98.61 / DAC 98.13 / TTC 97.96) zero-shot on NAVSIM v2 with a lightweight ResNet-34 backbone.",
+        "Achieves highest closed-loop scores on WorldEngine's 3DGS benchmark (camera-only LTF): 75.19 PDMS* (87.48 SR, 60.68 EP) under logged traffic and 74.58 PDMS* (87.92 SR, 60.89 EP) under reactive IDM traffic—surpassing MeanFuser (73.81 / 73.28) and DiffusionDrive (69.83 / 68.22).",
+        "Maintains 53.86 Proposal FPS (perception + M3F, 7.82 MB activation bound) at default N=64, k=3; ablations confirm additive gains from M-GMP, M3F, shared future BEV evidence, and ECFR."
+      ],
+      "table": {
+        "caption": "NAVSIM v1/v2 & WorldEngine 3DGS Closed-Loop Comparison (ResNet-34, Tables 1, 2 & 3)",
+        "headers": ["Method", "NAVSIM v1 PDMS ↑", "NAVSIM v2 EPDMS ↑", "WorldEngine Log PDMS* ↑", "WorldEngine IDM PDMS* ↑"],
+        "rows": [
+          ["TransFuser (TF)", "84.0", "76.7", "—", "—"],
+          ["GoalFlow (TF)", "85.7", "—", "—", "—"],
+          ["DiffusionDrive (TF)", "88.1", "88.3", "69.83 (LTF)", "68.22 (LTF)"],
+          ["WoTE (TF)", "88.3", "—", "—", "—"],
+          ["MeanFuser (LTF)", "89.0", "89.5", "73.81", "73.28"],
+          ["VADv2", "89.3", "—", "63.81", "60.98"],
+          ["DriveSuprim", "89.9", "83.1", "—", "—"],
+          ["ManeuverFlow-LTF (Ours)", "89.98", "89.70", "75.19", "74.58"],
+          ["ManeuverFlow-TF (Ours)", "90.58", "90.14", "—", "—"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/maneuverflow/fig_2.jpg",
+        "caption": "Fig. 2 — Candidate-quality oracle scaling of frozen M3F across 12,146 NAVSIM v1 navtest scenes (HumanAgent 94.8 dashed reference), motivating compact scene-adaptive routing + local Frenet refinement."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Preserves explicit maneuver-indexed hypotheses across one-step MeanFlow generation, future-BEV verification, and Frenet refinement—directly solving MeanFuser's ARM collapse.",
+        "Amortizes world-model forecasting into a single candidate-independent future BEV field queried via learned trajectory probes, delivering +1.58 PDMS without O(N) rollout cost.",
+        "Generalizes zero-shot from NAVSIM v1 checkpoints to NAVSIM v2 (90.14 EPDMS) and reactive 3DGS closed-loop evaluation on WorldEngine (74.58 IDM PDMS*)."
+      ],
+      "limitations": [
+        "Shared future BEV field is candidate-independent, so it cannot model ego-conditioned reactive responses of surrounding agents to distinct candidate maneuvers within one step.",
+        "Stage 2 Metric Prism and ECFR rely on NAVSIM v1 simulator factor labels during training (unlike MeanFuser's strictly rule-free training).",
+        "Extended Comfort (EC 85.17-86.54 on NAVSIM v2) slightly trails MeanFuser (88.2) because frame-wise candidate selection does not explicitly enforce cross-frame temporal consistency."
+      ],
+      "engineering_verdict": "State-of-the-art ResNet-34 flow-matching architecture for closed-loop planning: pairing maneuver-routed one-step MeanFlow with an amortized future-BEV probe and competitive Frenet refinement hits an ideal balance of speed, interpretability, and reactive safety.",
+      "discussion_question": "Can lightweight ego-action residual conditioning be injected into ManeuverFlow's shared future BEV probe to capture interactive multi-agent yielding without reverting to O(N) world-model rollouts?"
+    }
+  }
+}

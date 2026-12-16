@@ -1,0 +1,99 @@
+{
+  "node_id": "paper/energy-guided-flow-wm",
+  "generated_from": "https://arxiv.org/html/2607.10781",
+  "slides": {
+    "title": {
+      "title": "Is Energy Guidance All You Need? Training-Free Norm Injection for Driving World Models",
+      "subtitle": "Testing sampling-time differentiable energy guidance on a frozen Open-Sora 2.0 MM-DiT rectified-flow world model—and diagnosing why the video fails to follow the steered ego plan",
+      "guiding_question": "Can training-free sampling-time energy guidance enforce unseen driving norms on a frozen rectified-flow video world model, and does the generated video causally follow the steered ego trajectory?",
+      "authors": "Xiyan Su, Frank Diermeyer, Markus Lienkamp (Institute of Automotive Technology, Technical University of Munich)",
+      "venue": "RSS 2026 Workshop",
+      "date": "2026-07-12",
+      "visual_tags": ["RSS 2026 Workshop", "Rectified Flow", "Video World Model", "Energy Guidance"]
+    },
+    "motivation": {
+      "why_important": [
+        "Video-diffusion driving world models generate realistic sensor rollouts, but safety-critical simulation and planning require controllable compliance with traffic rules and physical norms.",
+        "Injecting or re-prioritizing driving norms purely at sampling time would let a deployed world model adapt to new rules without costly retraining runs."
+      ],
+      "prior_limitations": [
+        "Existing controllable driving world models (e.g., GAIA-2, Drive-WM) bake maps and agent bounding boxes into training-time conditioning or rely on expensive generate-then-select filtering.",
+        "Training-free energy guidance has been demonstrated on trajectory-only diffusion planners (CTG, Diffusion-Planner), not on joint video-plus-trajectory rectified-flow world models.",
+        "Whether steering the trajectory stream of a joint video-action MM-DiT actually moves the generated video stream remained untested."
+      ],
+      "key_difference": [
+        "Applies training-free sampling-time energy descent on the one-step clean ego estimate x_hat_0 of a frozen Open-Sora 2.0 MM-DiT rectified-flow world model trained without maps or bounding boxes.",
+        "Delivers a sharp diagnostic negative result: the ego trajectory obeys counterfactual braking cleanly, yet the video stream stays unmoved due to bypassed single-stream cross-modal blocks."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Steer the ego-trajectory stream of a frozen Open-Sora 2.0 MM-DiT rectified-flow world model at sampling time via clipped gradient descent on a differentiable driving-norm energy over x_hat_0.",
+      "inputs": "Observed past driving video frames encoded by a frozen DC-AE (no map or agent bounding-box conditioning), noised future video tokens, noised 40-step ego trajectory (x, y, theta, v), and sampling-time counterfactual energy E.",
+      "outputs": "Jointly denoised future driving video rollout and energy-steered 40-step planned ego trajectory x_0^ego in R^(40x4).",
+      "modules": [
+        "Frozen DC-AE Visual Tokenizer: Encodes observed past frames and noised future frames into latent image tokens.",
+        "Open-Sora 2.0 MM-DiT + LoRA Backbone: Processes video tokens and ego trajectory (x, y, theta, v) (in the planning/text stream) across 19 double-stream blocks with joint self-attention (38 single-stream blocks bypassed).",
+        "One-Step Clean Trajectory Estimator: Inverts the rectified-flow velocity field (sigma_min = 1e-5) via x_hat_0 = x_t - t * v_theta(x_t, t).",
+        "Clipped Sampling-Time Energy Guidance: Applies asymmetric-schedule energy descent on x_hat_0, projects back to velocity v', and caps step magnitude relative to backbone velocity."
+      ],
+      "core_equation": "x_hat_0 = x_t - t * v_theta(x_t, t);  x_hat_0' = x_hat_0 - lambda(t) * grad E(x_hat_0);  v' = (x_t - x_hat_0') / max(t, t_min)",
+      "figure": {
+        "path": "assets/decks/energy-guided-flow-wm/fig_1.jpg",
+        "caption": "Fig. 1 — Overview: frozen Open-Sora 2.0 MM-DiT + LoRA jointly denoises future video and ego trajectory; driving norms enter only at sampling time as differentiable energies on x_hat_0."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Asymmetric Guidance Schedule lambda(t): Turns guidance off near t=1 so the prior establishes global scene structure, and off near t=0 to avoid 1/t numerical blow-up when converting x_hat_0' back to v'.",
+        "Scale-Free Velocity-Ratio Clipping: Caps per-step energy corrections to a fixed multiple of backbone velocity ||v_theta|| so noisy early x_hat_0 gradients do not launch trajectories off-manifold.",
+        "Counterfactual Rear-End Braking Energy: Weighted per-frame MSE over position (x, y), heading theta, and speed v pulling the 40-step ego plan toward an unseen slow-lead-vehicle braking trajectory."
+      ],
+      "training_stages": [
+        "World Model Post-Training: Adapts Open-Sora 2.0 MM-DiT with LoRA to jointly denoise future driving video and ego trajectory (x, y, theta, v) from observed past frames alone (zero map/agent labels).",
+        "Training-Free Sampling-Time Guidance: Freezes all world model weights and injects differentiable driving-norm energies exclusively during rectified-flow ODE integration from t=1 to t=0."
+      ],
+      "losses": [
+        "Rectified-flow velocity regression during world-model post-training: v_theta(x_t, t) approximates (1 - sigma_min) x_1 - x_0 with sigma_min = 1e-5.",
+        "Sampling-time counterfactual energy: E(x_hat_0) = (1/|T|) sum_k [w_xy ||(x_k, y_k) - (x_k*, y_k*)||^2 + w_theta (theta_k - theta_k*)^2 + w_v (v_k - v_k*)^2]."
+      ],
+      "figure": {
+        "path": "assets/decks/energy-guided-flow-wm/fig_2.jpg",
+        "caption": "Fig. 2 — MM-DiT backbone during sampling: frozen DC-AE video tokens and noised ego trajectory (x, y, theta, v) interact only across 19 double-stream blocks while 38 single-stream blocks are bypassed."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["35-Clip Counterfactual Rear-End Braking Probe (Open-Sora 2.0 MM-DiT)", "Per-Frame Video Optical-Flow Alignment Audit"],
+      "key_insights": [
+        "Across 35 sampled clips, training-free energy guidance steers the planned ego trajectory to end a mean 1.3 m from the unseen braking target versus 13.6 m for the unguided rollout.",
+        "Critical Negative Finding: Despite joint self-attention across 19 double-stream blocks, the generated video does not follow the braked trajectory—per-frame optical flow shifts by <=2% (statistically indistinguishable from unguided spread).",
+        "Diagnoses cross-stream decoupling as the key barrier to end-to-end controllable world models: bypassing Open-Sora 2.0's 38 single-stream blocks starves deep joint video-trajectory denoising."
+      ],
+      "table": {
+        "caption": "Counterfactual Braking Probe Across 35 Sampled Clips (Section IV)",
+        "headers": ["Condition", "Mean Final Distance to Brake Target ↓", "Per-Frame Video Optical Flow Shift", "Retraining Required?"],
+        "rows": [
+          ["Unguided Open-Sora 2.0 MM-DiT", "13.6 m", "Baseline (factual speed)", "No"],
+          ["Training-Free Energy Guidance (Ours)", "1.3 m", "<=2% (statistically indistinguishable)", "No"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/energy-guided-flow-wm/fig_3.jpg",
+        "caption": "Fig. 6 — Frame-aligned single-clip probe: counterfactual ego speed brakes hard while factual holds speed (top), yet per-frame optical-flow difference stays near zero (bottom)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanly demonstrates that a frozen rectified-flow driving world model's planned trajectory can be steered to unseen counterfactual maneuvers purely at sampling time without retraining or map layouts.",
+        "Provides an honest, high-value negative diagnostic exposing video-action decoupling in double-stream MM-DiT world models via optical-flow probing.",
+        "Articulates concrete architectural fixes: re-routing through all 38 single-stream blocks and enforcing a gradient-projection norm hierarchy (safety >> traffic rules >> comfort)."
+      ],
+      "limitations": [
+        "Generated video does not yet reflect the steered ego trajectory (<=2% optical-flow shift), preventing true closed-loop visual counterfactual rollouts.",
+        "Early workshop evaluation covers a single synthetic braking MSE energy on 35 clips without FVD visual realism metrics or multi-norm rule compliance benchmarks.",
+        "Deterministic rectified-flow ODE sampling lacks score-SDE stochastic self-correction to pull energy-perturbed samples back onto the data manifold."
+      ],
+      "engineering_verdict": "Essential cautionary lesson for unified video-action world models: joint double-stream attention alone does not guarantee causal video-action coupling—verify counterfactual optical-flow sensitivity before trusting world-model rollouts as closed-loop critics.",
+      "discussion_question": "Will re-enabling Open-Sora 2.0's 38 single-stream blocks be enough to propagate trajectory energy gradients into video pixels, or do video-action world models require explicit action-conditioned causal training objectives?"
+    }
+  }
+}

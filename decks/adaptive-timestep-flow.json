@@ -1,0 +1,106 @@
+{
+  "node_id": "paper/adaptive-timestep-flow",
+  "generated_from": "https://arxiv.org/html/2602.10285",
+  "slides": {
+    "title": {
+      "title": "Adaptive Time Step Flow Matching for Autonomous Driving Motion Planning",
+      "subtitle": "Variance-guided online ODE step selection and sub-2 ms convex QP smoothing for real-time 20 Hz interactive motion planning",
+      "guiding_question": "How can a flow-matching motion planner adaptively allocate integration compute to uncertain urban scenarios in real time without manual noise-schedule tuning or expensive retraining?",
+      "authors": "Ananya Trivedi, Anjian Li, Mohamed Elnoor, Yusuf Umut Ciftci, Avinash Singh, Jovin D'sa, Sangjae Bae, David Isele, Taskin Padir, Faizan M. Tariq (Northeastern University, Honda Research Institute, Princeton, UMD, Stanford)",
+      "venue": "IEEE IV 2026",
+      "date": "2026-02-10",
+      "visual_tags": ["Mid/Post-Training", "Variance-Adaptive Flow", "Convex QP", "Real-Time 20 Hz", "WOMD"]
+    },
+    "motivation": {
+      "why_important": [
+        "Interactive urban driving (unprotected left turns, multi-lane merges, stop-and-go traffic) demands real-time (~20 Hz) joint ego planning and multi-agent prediction with strict passenger comfort and dynamic feasibility.",
+        "Compute-adaptive inference lets planners spend more ODE evaluations on rare, ambiguous scenes while breezing through routine traffic."
+      ],
+      "prior_limitations": [
+        "Diffusion planners (DDPM) require tens to hundreds of denoising steps, exceeding onboard latency budgets, while clustered-prior acceleration misses rare long-tail maneuvers.",
+        "Consistency models achieve 4-step speed but depend on brittle, manually tuned noise schedules—each schedule adjustment on WOMD required ~5 days of retraining on 4x H100 GPUs.",
+        "Pure neural trajectories exhibit small local errors that translate into high curvature, lateral acceleration spikes, and missed target goals."
+      ],
+      "key_difference": [
+        "Jointly trains a lightweight heteroscedastic variance estimator on U-Net bottleneck features to predict local velocity-field uncertainty and automatically set ODE step size online (avg 4.7 NFE, zero schedule tuning).",
+        "Appends a linearized convex Quadratic Program (OSQP, ~1-2 ms) that enforces lateral acceleration, angular velocity, and 0.1 m goal-reaching constraints with negligible runtime overhead."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Encode vectorized WOMD agent histories, HD map polylines, and goal pose with an MTR encoder, integrate a TensorRT flow-matching U-Net using variance-adaptive step sizes (4.7 NFE), and smooth with a 1 ms OSQP convex QP.",
+      "inputs": "1s past states (x, y, vx, vy at 10 Hz) for ego and up to 5 nearest agents within 10 m, vectorized HD map polylines M, and desired ego goal pose s_e^g.",
+      "outputs": "Joint 8-second (80-step) predicted trajectories for surrounding agents and a dynamically smooth, goal-aligned ego motion plan at ~20 Hz (45 ms).",
+      "modules": [
+        "Motion Transformer (MTR) Scene Encoder: Embeds agent histories and map polylines with MLPs + Transformer, fuses goal pose embedding, and projects into context vector c.",
+        "Conditional Flow Matching U-Net: Base width 128 with multipliers (1, 2, 4) predicting joint ego + neighbor velocity fields in (x, y, vx, vy) space, deployed via ONNX + TensorRT.",
+        "Heteroscedastic Variance Estimator (sigma_phi): 4-layer MLP (hidden dim 512, SiLU) on U-Net bottleneck features predicting local integration variance to modulate step size epsilon_t = max(eta / sigma_phi, epsilon_min).",
+        "Convex QP Post-Processor (OSQP): Linearizes lateral acceleration, angular velocity, and goal tolerance (r = 0.1 m) constraints with slack variables around the flow plan, solving in ~1-2 ms."
+      ],
+      "core_equation": "L(v_theta, sigma_phi) = ||z_1 - z_0 - v_theta(z_t, t | c)||^2 / (2 * sigma_phi) + log(sigma_phi);   eps_t = max(eta / sigma_phi, eps_min)",
+      "figure": {
+        "path": "assets/decks/adaptive-timestep-flow/fig_1.jpg",
+        "caption": "Fig. 1 — System block diagram: MTR scene/map/goal encoder feeds a variance-adaptive flow-matching U-Net, followed by a lightweight convex QP refiner."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Uncertainty-Driven Compute Allocation: Under dense, familiar training contexts, sigma_phi predicts low variance and takes large ODE steps; in underrepresented interactive scenes, high variance triggers finer steps (non-uniform step schedules averaging 4.7 +/- 1.4 NFE).",
+        "Eliminating Retraining Loops: Matches Consistency-Guided NFE (~4.7 vs. 4.0) automatically without 5-day 4x H100 manual noise-schedule sweeps.",
+        "Linearized Convex QP Smoothing: Linearizing bilinear lateral acceleration and angular velocity constraints around tau^ref lets OSQP cut acceleration violations from 2.11 to 0.12 and minFDE from 0.40 m to 0.09 m in ~2 ms."
+      ],
+      "training_stages": [
+        "Joint End-to-End Training (WOMD): Simultaneously optimizes MTR encoder, U-Net velocity field, and variance MLP on linear interpolants z_t = (1 - t)z_0 + t z_1 over 8s ground-truth futures.",
+        "Deployment & Post-Processing: Exports the U-Net decoder to ONNX/TensorRT on an NVIDIA RTX 3070 and attaches the OSQP convex refiner (eta = 0.1, eps_min = 0.01, goal tolerance r = 0.1 m)."
+      ],
+      "losses": [
+        "Total training loss: L_total = beta_1 * L_encoder + beta_2 * L_flow.",
+        "Heteroscedastic Flow Loss L_flow: Variance-weighted velocity MSE plus log(sigma_phi) regularizer preventing trivial variance explosion."
+      ],
+      "figure": {
+        "path": "assets/decks/adaptive-timestep-flow/fig_2.jpg",
+        "caption": "Fig. 2(a) — Goal-conditioned adaptability test: given a sharp right-exit goal pose, the adaptive flow planner produces a smooth, lane-aligned exit maneuver."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Waymo Open Motion Dataset (WOMD) Interactive Validation Split", "WOMD Non-Interactive Validation Split", "Runtime & NFE Profiling (NVIDIA RTX 3070, ONNX/TensorRT)"],
+      "key_insights": [
+        "Achieves lowest minFDE on both Interactive (0.09 m) and Non-Interactive (0.11 m) WOMD splits, beating Consistency-Guided (0.33 / 0.59 m), MTR Transformer (1.09 / 9.25 m), and DDPM-20 (2.21 / 11.26 m).",
+        "Dominates ride quality and kinematic compliance on Interactive split: 0.31 angle change, 0.48 curvature, 0.12 lateral acc. violation (31x lower than Consistency-Guided 3.82 and 17x lower than NoQP 2.11), and 0.71 omega violation.",
+        "Runs at 45 +/- 4.9 ms (~20 Hz) with 4.7 +/- 1.4 NFE on an RTX 3070—15x faster than Flow-Euler-50 (676 ms) while matching or beating its accuracy and vastly outperforming fixed Flow-Euler-5 (55 ms)."
+      ],
+      "table": {
+        "caption": "WOMD Interactive Validation Accuracy, Ride Quality & RTX 3070 Latency (Tables I, III & V)",
+        "headers": ["Method", "minADE ↓", "minFDE ↓", "Curvature ↓", "Acc. Viol. ↓", "Collision (%) ↓", "Time (ms) ↓", "NFE ↓"],
+        "rows": [
+          ["Transformer (MTR)", "2.89", "1.09", "0.60", "0.44", "4.8", "37 +/- 3.1", "N/A"],
+          ["DDPM-10", "1.04", "2.45", "1.38", "32.61", "1.8", "83 +/- 7.2", "10.0"],
+          ["DDPM-20", "1.10", "2.21", "1.16", "56.69", "1.6", "125 +/- 10.7", "20.0"],
+          ["DDIM", "5.98", "14.48", "1.71", "167.77", "18.6", "37 +/- 2.5", "4.0"],
+          ["Consistency-Guided", "0.69", "0.33", "0.97", "3.82", "0.8", "52 +/- 4.5", "4.0"],
+          ["Flow-Euler-5", "0.93", "0.10", "0.86", "0.36", "1.53", "55 +/- 3.8", "5.0"],
+          ["Flow-Euler-50", "1.03", "0.09", "0.71", "0.28", "1.40", "676 +/- 25.3", "50.0"],
+          ["Flow-Adaptive-NoQP", "1.01", "0.40", "1.07", "2.11", "1.55", "43 +/- 4.2", "4.7 +/- 1.4"],
+          ["Ours (Flow-Adaptive)", "0.92", "0.09", "0.48", "0.12", "1.1", "45 +/- 4.9", "4.7 +/- 1.4"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/adaptive-timestep-flow/fig_4.jpg",
+        "caption": "Fig. 3 — Unified maneuvers without scenario-specific tuning: (a) stop-and-go adaptive cruise control, (b) dual lane change ahead of traffic, and (c) yielding before an unprotected left turn with speed profiles."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clean heteroscedastic variance head automatically adapts ODE step counts per scene (4.7 NFE avg), removing manual noise-schedule tuning and achieving 15x speedup over 50-step Euler.",
+        "Sub-2 ms linearized OSQP convex QP post-processor drastically improves kinematic smoothness, lateral acceleration compliance, and goal accuracy without jeopardizing 20 Hz operation.",
+        "Jointly predicts surrounding agents and plans ego trajectories across diverse urban maneuvers on a mid-tier consumer GPU (RTX 3070)."
+      ],
+      "limitations": [
+        "Evaluated only in open-loop on WOMD; closed-loop reactive simulation (e.g., MetaDrive/nuPlan) and real-vehicle testing remain future work.",
+        "Depends on pre-extracted vectorized HD map polylines and ground-truth end-pose goal conditioning rather than raw camera/LiDAR perception.",
+        "Convex QP enforces kinematic smoothness and goal tolerance but does not yet encode explicit obstacle-avoidance constraints (1.1% collision rate vs. 0.8% Consistency-Guided)."
+      ],
+      "engineering_verdict": "Practical blueprint for deploying flow matching inside real-time 20 Hz automotive stacks: combine TensorRT variance-adaptive ODE stepping with a 1-2 ms OSQP kinematic smoother, then extend the QP with explicit obstacle constraints and vision-based map encoders.",
+      "discussion_question": "Does heteroscedastic variance-adaptive stepping remain well-calibrated under closed-loop distribution shift, and can collision-avoidance corridors be linearized into the same 1 ms OSQP solve?"
+    }
+  }
+}

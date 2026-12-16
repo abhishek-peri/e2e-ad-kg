@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/wam-flow",
+  "generated_from": "https://arxiv.org/html/2512.06112",
+  "slides": {
+    "title": {
+      "title": "WAM-Flow: Parallel Coarse-to-Fine Motion Planning via Discrete Flow Matching for Autonomous Driving",
+      "subtitle": "Converting an autoregressive VLM (Janus-1.5B) into a bidirectional discrete flow matcher with a metric-aligned numerical tokenizer and simulator-guided GRPO",
+      "guiding_question": "Can discrete flow matching replace sequential autoregressive decoding in single-system driving VLAs to deliver parallel coarse-to-fine planning with closed-loop safety alignment?",
+      "authors": "Yifang Xu, Jiahao Cui, Feipeng Cai, Zhihao Zhu, Hanlin Shang, Shan Luan, Mingwang Xu, Neng Zhang, Yaoyi Li, Jia Cai, Siyu Zhu (Fudan University, Yinwang Intelligent Technology)",
+      "venue": "CVPR 2026",
+      "date": "2025-12-05",
+      "visual_tags": ["CVPR 2026", "Discrete Flow Matching", "VLA + GRPO", "NAVSIM v1 & v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Single-system VLAs unify driving scene understanding and trajectory generation in one token space, avoiding dual-system disconnects between linguistic reasoning and motion planning.",
+        "Autonomous driving requires both fast approximate plans in routine scenes and higher-precision refinement in complex interactions, motivating tunable compute-accuracy trade-offs."
+      ],
+      "prior_limitations": [
+        "Autoregressive driving VLAs (EMMA, DrivingGPT, FSDrive, AutoVLA) commit tokens sequentially, incurring high decoding latency and compounding exposure bias.",
+        "Standard VLM text tokenizers ignore scalar geometry, making fine-grained continuous waypoint regression brittle in discrete token spaces.",
+        "Supervised likelihood flow training imitates expert demonstrations but does not directly enforce closed-loop safety, ego progress, or comfort."
+      ],
+      "key_difference": [
+        "Formulates VLA trajectory generation as continuous-time Markov chain (CTMC) discrete flow matching over a 20,001-bin metric-aligned numerical codebook trained with triplet-margin ranking.",
+        "Pairs large-scale driving VQA pre-training (6.5M samples) with online simulator-guided GRPO over multiplicative safety penalties (NC, DAC) and performance rewards (EP, TTC, Comfort)."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Adapt Janus-1.5B into a non-causal discrete flow matcher over metric-aligned numerical waypoint tokens, pre-train on 6.5M VQA pairs, and align closed-loop driving with simulator-guided GRPO.",
+      "inputs": "Single front-view camera image (384x384 encoded by SigLIP into 576 visual tokens), natural-language navigation command with QA prompt, and ego state (position, heading, velocity, acceleration).",
+      "outputs": "8-waypoint future ego trajectory spanning 4 seconds, decoded fully in parallel across 1 to 5 coarse-to-fine denoising steps.",
+      "modules": [
+        "Multimodal Backbone (Janus-1.5B + SigLIP): Encodes 384x384 front-view images via SigLIP + MLP projector into 2048-d token space and runs bidirectional non-causal attention.",
+        "Metric-Aligned Numerical Tokenizer: Extends Janus vocabulary by 20,001 scalar bins over [-100, 100] at 0.01 resolution (122,401 total tokens), L2-normalized with triplet-margin geometry alignment.",
+        "Geometry-Aware Discrete Flow Matcher: Transports a uniform prior to expert waypoints along a Gibbs probability path driven by tokenizer-induced Euclidean distances.",
+        "Simulator-Guided GRPO Aligner: Samples G=3 candidate trajectories in parallel per NAVSIM scene and optimizes clipped policy ratios with KL anchoring to the SFT reference."
+      ],
+      "core_equation": "p_t(x | x_1) = softmax(-beta_t * d(x, x_1));  R(tau) = (s_NC * s_DAC) * (5*s_EP + 5*s_TTC + 2*s_C) / 12",
+      "figure": {
+        "path": "assets/decks/wam-flow/fig_1.jpg",
+        "caption": "Fig. 2 — WAM-Flow architecture: front-view image, language navigation command, and ego state condition parallel bidirectional discrete flow denoising of 8 future waypoints."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Triplet-Margin Metric Alignment: Enforces d_ij < d_ik whenever |v_i - v_j| < |v_i - v_k| (margin alpha=0.05), lifting NAVSIM-v1 PDMS from 76.2 (text tokenizer) to 81.1 (numerical) and 83.4 (metric-aligned).",
+        "Geometry-Aware CTMC Jumps: Transition rate u_t(x, z | x_1) = p_t(x | x_1) * beta_dot_t * max(0, d(z, x_1) - d(x, x_1)) steers parallel Euler jumps (beta_t = 3 * (t / (1-t))^0.9) toward metric-closer waypoints.",
+        "Balanced Simulator-Guided GRPO: Group size G=3 with reward weights EP:TTC:Comfort = 5:5:2 outperforms extreme safety (5:20:2 -> 89.7) or progress (20:5:2 -> 90.0) ratios, reaching 90.3 PDMS."
+      ],
+      "training_stages": [
+        "Stage 1 — Numerical Embedding Training (0.4B active, 4 epochs, 668K nuPlan): Freezes Janus backbone; trains numerical embeddings and LM head with L_CE + L_num (lr=1e-5, batch 80).",
+        "Stage 2 — Road-Scene VQA Pre-Training (1.5B, 3 epochs, 6.5M VQA): Trains VLA on 3.4M LLaVA-v1.5 + 3.1M ReCogDrive driving VQA with L_CE (lr=1e-5, batch 256), adding +3.3 PDMS.",
+        "Stage 3 — Supervised Fine-Tuning (1.5B, 2 epochs, 668K nuPlan): Fine-tunes full VLA with L_CE (cosine lr=5e-6, batch 64, 500 warmup steps).",
+        "Stage 4 — Simulator-Guided GRPO (1.5B, 0.5 epoch, 103K NAVSIM): Online RL on 4x8 Ascend 910B NPUs with L_GRPO + KL regularization (cosine lr=1e-6, batch 32, G=3), adding +3.6 PDMS."
+      ],
+      "losses": [
+        "Stage 1: L_CE (conditional flow posterior cross-entropy over target tokens) + L_num (triplet-margin ranking loss with alpha=0.05).",
+        "Stages 2-3: Conditional discrete flow cross-entropy L_CE(theta) = E[-sum_i log p_1|t(x_1^i | x)].",
+        "Stage 4: Clipped GRPO surrogate L_GRPO(theta) with group-mean advantage baseline A_i and KL penalty to pi_ref."
+      ],
+      "figure": {
+        "path": "assets/decks/wam-flow/fig_2.jpg",
+        "caption": "Fig. 3 — Four-stage autoregressive-to-flow training curriculum from numerical embedding alignment and 6.5M VQA pre-training through nuPlan SFT and NAVSIM GRPO."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v1 (v1.1, PDMS)", "NAVSIM-v2 (v2.2, EPDMS)", "nuScenes Open-Loop Collision Rate (ST-P3 & UniAD metrics)", "Inference Step & Latency Scaling"],
+      "key_insights": [
+        "Reaches 90.3 PDMS on NAVSIM-v1 (NC 99.2, DAC 98.3, TTC 97.0) and 84.7 EPDMS on NAVSIM-v2 using only a single front-view camera and 1.5B parameters, beating 3-camera InternVL3-8B ReCogDrive (89.6 / 83.6) and LiDAR-equipped DiffusionDrive (88.1).",
+        "1-step parallel denoising achieves 89.1 PDMS in 0.09s—3x faster than autoregressive Janus-1.5B (0.27s)—while 2, 3, and 5 steps scale smoothly to 89.7 (0.19s), 90.0 (0.29s), and 90.3 PDMS (0.48s).",
+        "On nuScenes open-loop evaluation, achieves 0.12% avg collision rate under ST-P3 metrics and 0.23% under UniAD metrics (0.00% at 1s), outperforming UniAD (0.31%) and AutoVLA (0.31%)."
+      ],
+      "table": {
+        "caption": "NAVSIM-v1, NAVSIM-v2 & Inference Efficiency Comparison (Tables 1, 4 & 6)",
+        "headers": ["Method", "Paradigm / Backbone", "Input", "NAVSIM-v1 PDMS ↑", "NAVSIM-v2 EPDMS ↑", "Infer Time ↓"],
+        "rows": [
+          ["Hydra-MDP++", "Scoring / -", "3x Cam + LiDAR", "86.5", "81.4", "—"],
+          ["DiffusionDrive", "Diff. / -", "3x Cam + LiDAR", "88.1", "—", "—"],
+          ["FSDrive", "AR / Qwen2-VL-2B", "6x Cam", "85.1", "—", "10.58s"],
+          ["Epona", "AR + Diff. / DiT-2.5B", "1x Cam", "86.2", "—", "1.24s"],
+          ["AutoVLA", "AR / Qwen2.5-3B", "3x Cam", "89.1", "—", "—"],
+          ["ReCogDrive", "AR + Diff. / InternVL3-8B", "3x Cam", "89.6", "83.6", "0.42s"],
+          ["WAM-Flow (1-step)", "DFM / Janus-1.5B", "1x Cam", "89.1", "—", "0.09s"],
+          ["WAM-Flow (5-step, Ours)", "DFM / Janus-1.5B", "1x Cam", "90.3", "84.7", "0.48s"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/wam-flow/fig_3.jpg",
+        "caption": "Fig. 4 — Qualitative comparison on NAVSIM demonstrating stable, rule-compliant planned trajectories generated via parallel discrete flow denoising."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Establishes discrete flow matching as a practical single-system VLA paradigm with true parallel decoding and monotonic 1-to-5-step coarse-to-fine controllability.",
+        "Metric-aligned numerical tokenization and 6.5M road-scene VQA pre-training cleanly transfer an off-the-shelf 1.5B autoregressive VLM into a strong single-camera planner.",
+        "First demonstration of online simulator-guided GRPO inside discrete flow matching for autonomous driving, adding +3.6 PDMS without losing parallel sampling."
+      ],
+      "limitations": [
+        "Extended Comfort (EC) on NAVSIM-v2 drops to 73.9 (vs. 87.7 for ReCogDrive and 87.2 for TransFuser), indicating temporal jitter across independent frame-wise parallel rollouts.",
+        "5-step inference (0.48s) is slower than ReCogDrive (0.42s); real-time 10 Hz deployment currently relies on the 1-step operating point (0.09s, 89.1 PDMS).",
+        "Single front-view camera input restricts visibility for complex multi-directional urban merges and occlusions."
+      ],
+      "engineering_verdict": "High-impact blueprint for fast single-system VLA planning: pair metric-aligned discrete flow tokens with GRPO post-training, and add temporal conditioning or multi-camera tokens to close the Extended Comfort gap.",
+      "discussion_question": "Can WAM-Flow's 1-step (0.09s) and 5-step (0.48s) modes be triggered dynamically by scene uncertainty—similar to adaptive dual-system planners—while preserving temporal comfort across steps?"
+    }
+  }
+}

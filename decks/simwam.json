@@ -1,0 +1,104 @@
+{
+  "node_id": "paper/simwam",
+  "generated_from": "https://arxiv.org/html/2608.07468",
+  "slides": {
+    "title": {
+      "title": "SimWAM: A Simple World Action Model for End-to-End Autonomous Driving",
+      "subtitle": "Using future-video flow matching purely as training-time supervision under an isolated attention mask, paired with late-step SDE GRPO",
+      "guiding_question": "Can a driving World-Action Model absorb traffic-dynamics priors from pretrained video generators without paying the latency of future-frame synthesis at inference?",
+      "authors": "Zongchuang Zhao, Xin Zhou, Tianyang Xu, Zhengyang Sun, Kaixuan Zhou, Yu Wu, Honglin Li, Dingkang Liang, Xiang Bai (HUST, Dongfeng R&D Institute)",
+      "venue": "arXiv",
+      "date": "2026-08-07",
+      "visual_tags": ["Pre/Mid-Training", "World-Action Model", "Flow Matching", "SDE GRPO"]
+    },
+    "motivation": {
+      "why_important": [
+        "Pretrained video world models encode rich motion and traffic-interaction priors that black-box E2E planners and text-only VLAs lack.",
+        "Decoupling dynamics learning from test-time video rendering unlocks real-world latency budgets while retaining cross-dataset generalization."
+      ],
+      "prior_limitations": [
+        "Imagine-then-act driving WAMs (DriveLaW, DriveWAM, Epona) condition trajectory decoding on synthesized future frames, incurring ~1.5 s latency per step.",
+        "VLA planners with visual imagination add multi-stage training complexity and heavy language-reasoning overhead.",
+        "Pure imitation learning over logged trajectories produces overly conservative policies that do not directly optimize safety and progress rewards."
+      ],
+      "key_difference": [
+        "Applies a simple isolated attention mask so action tokens and future-frame tokens both read current-frame visual features z(o_t) while staying mutually invisible—skipping future synthesis entirely at test time.",
+        "Converts only the last 3 trajectory flow ODE steps into a marginal-preserving SDE for GRPO LoRA fine-tuning on driving rewards without any video rollout."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Co-train a pretrained video DiT (Wan2.2-5B) and a lightweight action DiT (1024-wide) via joint rectified-flow matching with an isolated attention mask, then refine actions with late-step SDE GRPO.",
+      "inputs": "Single front-camera RGB frame o_t (384x672 on NAVSIM, 512x480 on WOD-E2E), ego state s_t (velocity, acceleration, yaw rate), and T5-encoded navigation command l.",
+      "outputs": "Planned ego-frame waypoints a_{t+1:t+H} = (x_i, y_i, psi_i) directly at inference; N future video frame latents z_{t+1:t+N} only during training supervision.",
+      "modules": [
+        "Pretrained Video Expert (Wan2.2-5B DiT + VAE + T5): Encodes the clean current frame z(o_t) with T5 command cross-attention and reconstructs noised future latents during co-training.",
+        "Lightweight Action Expert (1024-wide DiT, 1.02B params): Conditions on current-frame features z(o_t), MLP-embedded ego state s_t, and command l to predict trajectory velocity v_theta.",
+        "Isolated Attention Mask: Lets future-frame and action tokens independently attend to current-frame tokens z(o_t) while blocking cross-visibility between actions and future frames.",
+        "Late-Step SDE GRPO Post-Trainer: Injects marginal-preserving SDE noise on only the final 3 ODE steps k in {K-3, K-2, K-1} to optimize action LoRA adapters against task rewards."
+      ],
+      "core_equation": "L = L_FM^act + lambda * L_FM^vid;   a^(k+1) = mu_{theta,k} + sigma_k * xi_k,  sigma_k = eta * sqrt(tau_k * (tau_k - tau_{k+1}) / (1 - tau_k)),  k in {K-3, K-2, K-1}",
+      "figure": {
+        "path": "assets/decks/simwam/fig_1.jpg",
+        "caption": "Fig. 2 — Overview of SimWAM: video and action DiTs co-train via shared attention under an isolated mask so inference and RL bypass future-frame synthesis."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Representation Distillation into Current Frame: Linear probes (Probe A on surrounding-vehicle motion, Probe B on ego trajectory) show co-trained current-frame features achieve much lower ADE than action-only fine-tuning (ID 3 PDMS 90.3 vs. ID 2 88.4 and frozen ID 1 86.5).",
+        "Backbone & Scale Decoupling: Swapping video backbones seamlessly scales RL PDMS (LTX-Video 90.9 -> Wan2.1-1.3B 91.8 -> Wan2.2-5B 91.9 -> Cosmos2.5 92.4), while scaling action DiT width (0.21B to 1.02B) trades 27.3–112.8 GFLOPs.",
+        "Late-Step SDE Placement: Early-step SDE noise degrades PDMS (90.3 -> 89.3) as subsequent deterministic steps damp perturbations; late-step noise (last 3 steps) delivers the peak 91.9 PDMS."
+      ],
+      "training_stages": [
+        "Stage 1 (Joint Video-Action IL Co-Training): Co-trains video and action DiTs via joint rectified flow for 100 epochs on NAVSIM, 30 epochs on WOD-E2E, and 15 epochs on PhysicalAI-AV (65K clips).",
+        "Stage 2 (Action-Only SDE GRPO): Freezes the video expert and optimizes LoRA adapters on the action expert over G stochastic rollouts per scene on NAVSIM and WOD-E2E."
+      ],
+      "losses": [
+        "Joint Rectified Flow Loss: L = L_FM^act + lambda * L_FM^vid, matching velocity (eps - x) along linear interpolation x_tau = (1 - tau) x + tau eps.",
+        "Anchored GRPO Surrogate: L_RL = -E[min(r_t A_hat, clip(r_t, 1-delta, 1+delta) A_hat)] + beta * L_anchor, where L_anchor penalizes SDE-mean drift from the frozen IL policy with weights w = (0.2, 1, 1)."
+      ],
+      "figure": {
+        "path": "assets/decks/simwam/fig_3.jpg",
+        "caption": "Fig. 4 — Ablation on SDE step placement during RL: restricting stochasticity to the last three denoising steps yields peak 91.9 PDMS, whereas early-step noise hurts performance."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM-v1 (PDMS, FVD, Latency)", "NAVSIM-v2 (EPDMS)", "WOD-E2E (Val & Test RFS/ADE)", "PhysicalAI-AV (1K Test ADE/FDE)", "Zero-Shot nuScenes (L2 & Collision Rate)"],
+      "key_insights": [
+        "Hits 91.9 PDMS on NAVSIM-v1 (92.4 with Cosmos2.5) and 90.2 EPDMS on NAVSIM-v2 (0.1 shy of Human 90.3) from a single front camera, while achieving the lowest future-video FVD of 36.3.",
+        "Isolated mask runs in 518 ms on an A100 (~3x faster than bidirectional 1512 ms and action->video 1499 ms) while slightly improving IL PDMS (90.3 vs. 90.2/90.1).",
+        "Generalizes zero-shot from NAVSIM to nuScenes (0.96 m Avg L2, 0.05% Avg CR) and tops WOD-E2E Test (7.84 RFS, 1.21 m ADE@3s) and PhysicalAI-AV (0.40 m ADE@3s, 1.08 m FDE@3s)."
+      ],
+      "table": {
+        "caption": "SimWAM Cross-Benchmark & Efficiency Highlights (Tables 1, 2, 3, 4, 5, 6, 7 & 9)",
+        "headers": ["Benchmark / Setting", "Strong Baseline", "SimWAM (IL)", "SimWAM (+RL)", "Key Delta"],
+        "rows": [
+          ["NAVSIM-v1 PDMS (1x Cam)", "SGDrive 91.1 / DiffDrive 88.1", "90.3", "91.9 (92.4 Cosmos2.5)", "+0.8 to +1.3 vs. SOTA"],
+          ["NAVSIM-v2 EPDMS", "DriveLaW 88.6 / DiffDrive 84.5", "—", "90.2 (Human 90.3)", "+1.6 vs. DriveLaW"],
+          ["NAVSIM Latency (A100, ms)", "Bidirectional Mask 1512 ms", "518 ms", "518 ms", "2.9x faster, +0.1 PDMS"],
+          ["NAVSIM Video FVD ↓", "DriveDreamer-Policy 53.6", "36.3", "—", "-17.3 FVD (lowest)"],
+          ["WOD-E2E Test RFS ↑ / ADE@3s ↓", "UniPlan 7.78 / 1.31 m", "7.77 / 1.22 m", "7.84 / 1.21 m", "Best RFS & ADE"],
+          ["PhysicalAI-AV ADE@3s / 4s ↓", "DriveWAM 0.47 / 0.83 m", "0.40 / 0.69 m", "—", "6B vs. 13B, no rollout"],
+          ["nuScenes Zero-Shot L2 / CR ↓", "DriveWAM 0.96 m / 0.06%", "0.96 m / 0.05%", "—", "0% aux supervision"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/simwam/fig_4.jpg",
+        "caption": "Fig. 5 — Qualitative future-video and trajectory predictions across NAVSIM, WOD-E2E, and PhysicalAI-AV, including smooth yielding to a crosswalk pedestrian."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Cleanest proof that driving world models gain most of their planning value from training-time dynamics representation shaping rather than test-time video synthesis.",
+        "Drop-in backbone compatibility (LTX-Video, Wan2.1, Wan2.2, Cosmos2.5) lets planning accuracy ride upstream video-model progress without redesigning the action head.",
+        "Single front-camera input with zero HD-map or 3D-box auxiliary labels transfers zero-shot across datasets."
+      ],
+      "limitations": [
+        "Even without future-frame generation, encoding the current frame through a 5B video DiT takes 518 ms on an A100 (~1.9 Hz), still too heavy for high-rate onboard control without distillation.",
+        "Relies on a single front camera (no surround-view 360-degree or LiDAR fusion), limiting visibility in blind-spot merges and dense intersections.",
+        "RL post-training uses non-reactive NAVSIM/WOD-E2E rewards rather than closed-loop reactive multi-agent simulation."
+      ],
+      "engineering_verdict": "A high-leverage baseline for industrial WAM teams: adopt the isolated-mask co-training recipe and late-step SDE GRPO, then distill the current-frame video DiT encoder into a <50 ms onboard vision backbone.",
+      "discussion_question": "Since SimWAM only uses current-frame video DiT features at inference, how much of its 92.4 PDMS survives if we distill those co-trained current-frame representations into a compact 300M vision encoder?"
+    }
+  }
+}

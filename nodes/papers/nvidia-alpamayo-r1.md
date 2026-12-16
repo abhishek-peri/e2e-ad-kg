@@ -16,7 +16,7 @@ summary: "NVIDIA's reasoning Vision-Language-Action model (Alpamayo-R1 / Alpamay
 edges:
   authored_by_org: [org/nvidia]
   builds_on: [blog/nvidia-cosmos-physical-ai, paper/emma]
-  uses_technique: [technique/vla-cot-adaptation, technique/truncated-diffusion-planning, technique/closed-loop-rl-post-training, technique/adaptive-vla-efficiency]
+  uses_technique: [technique/flow-matching-e2e-driving, technique/vla-cot-adaptation, technique/truncated-diffusion-planning, technique/closed-loop-rl-post-training, technique/adaptive-vla-efficiency]
   addresses_failure_mode: [failure_mode/long-tail-data-scarcity, failure_mode/reasoning-planning-disconnect, failure_mode/causal-confusion, failure_mode/inference-latency-bottleneck]
   implements_practice: [practice/closed-loop-eval-harness, practice/agentic-closed-loop-flywheel]
   related_to: [blog/nvidia-beyond-behavior-cloning, paper/axe-alpasim-challenge]

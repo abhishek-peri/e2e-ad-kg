@@ -13,7 +13,7 @@ tags: [neurips-2026, flow-matching, reward-conditioned, multimodal-planning]
 summary: "Reframes simulation rewards from discriminative vocabulary-scoring targets into generative conditions for a flow-matching decoder, unifying Hydra-style dense reward supervision with continuous trajectory generation."
 edges:
   builds_on: [paper/hydra-mdp, paper/diffusiondrive]
-  uses_technique: [technique/truncated-diffusion-planning, technique/multi-teacher-hydration-distillation]
+  uses_technique: [technique/flow-matching-e2e-driving, technique/truncated-diffusion-planning, technique/multi-teacher-hydration-distillation]
   addresses_failure_mode: [failure_mode/mode-collapse, failure_mode/open-loop-closed-loop-gap]
 ---
 

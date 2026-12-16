@@ -1,0 +1,104 @@
+{
+  "node_id": "paper/barrier-flow-vla",
+  "generated_from": "https://arxiv.org/html/2607.29569",
+  "slides": {
+    "title": {
+      "title": "Safe Vision Language Action Models via Barrier Enhanced Flow Matching",
+      "subtitle": "Modular, training-free Log-Sum-Exp Control Barrier Function QP inside the flow-matching denoising ODE for provably safe VLA action chunks",
+      "guiding_question": "How can pretrained flow-matching VLAs enforce formal safety guarantees over entire action chunks without retraining, obstacle trapping, or degrading task success?",
+      "authors": "Kasra Sinaei, Hung-Chieh Wu, Donald Ebeigbe (The Pennsylvania State University)",
+      "venue": "arXiv",
+      "date": "2026-07-31",
+      "visual_tags": ["Safe VLA", "Control Barrier Functions", "Flow Matching", "Training-Free"]
+    },
+    "motivation": {
+      "why_important": [
+        "Generalist flow-matching VLAs (e.g., pi_0, SmolVLA) excel at semantic task execution but lack formal hard-safety guarantees required for physical deployment in robotics and autonomous vehicles.",
+        "Enforcing safety modularly at inference time avoids collecting hazardous safety-labeled datasets or retraining foundation VLA weights."
+      ],
+      "prior_limitations": [
+        "External post-hoc CBF safety filters (E2E-CBF) clip finished trajectories after denoising, pushing actions out-of-distribution and lowering VLA task success (e.g., 100% -> 75% on QArm).",
+        "Existing generative safety filters like SafeDiffuser suffer severe obstacle trapping (69% in Maze2D) and high jerk/curvature.",
+        "Naively enforcing separate CBF constraints per timestep across an H-step action chunk is non-smooth (min operator) and computationally expensive."
+      ],
+      "key_difference": [
+        "Aggregates chunk-wide safety into a single smooth Log-Sum-Exponential (LSE) conservative under-approximating barrier function h(z_flat) with proven error bound ln(H) / kappa.",
+        "Perturbs the flow-matching ODE only in late denoising steps (tau in [tau_s, 1]) via a compact QP with finite-difference velocity smoothing and proves bounded 2-Wasserstein distribution shift."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Inject a single smooth Log-Sum-Exp CBF + velocity-smoothing QP into late-stage flow-matching denoising of a frozen VLA action expert, certifying safe action chunks with bounded distribution shift.",
+      "inputs": "Camera frames, language instructions, robot proprioceptive state q, pretrained VLA flow velocity v_theta(tau, z), and dynamics-free kinematic barrier function h(q) (e.g., wall or spherical obstacle).",
+      "outputs": "Smooth, velocity-bounded, provably safe H-step action chunk z(tau=1) = [q_1, ..., q_H] executable directly by the low-level position controller.",
+      "modules": [
+        "Frozen VLA Backbone + Flow Action Expert (pi_0): Generates nominal flow velocity field v_theta(tau, z) from visual, language, and proprioceptive inputs without retraining.",
+        "Smooth LSE Aggregate Chunk Barrier: Collapses H per-waypoint barriers into one C-infinity function h(z_flat) = -(1/kappa) * ln(sum_i exp(-kappa * h(q_i))) with analytic gradient via softmax weights lambda_i.",
+        "In-Loop CBF + Velocity-Bound QP: Solves for minimal velocity perturbation delta_s during tau in [tau_s, 1] balancing ||delta||^2 and finite-difference smoothness lambda * ||D(...)||^2 under CBF and [v_min, v_max] constraints.",
+        "Dynamics-Free Kinematic Barrier Library: Evaluates wall (plane) and spherical obstacle barriers directly from forward kinematics and arm Jacobian J(q), generalizing to mobile robots and AVs."
+      ],
+      "core_equation": "d/dtau psi_s = v_theta + delta_s;  h(z_flat) = -(1/kappa) ln(sum_i e^{-kappa h(q_i)});  h(psi(z,1)) >= (h_0 - M*tau_s) * e^{-alpha(1 - tau_s)}",
+      "figure": {
+        "path": "assets/decks/barrier-flow-vla/fig_1.jpg",
+        "caption": "Fig. 1 — High-level block diagram of CBF-Enhanced Flow Matching: a modular CBF block adjusts the flow-matching action expert's denoising trajectory for chunk-level safety."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Conservative Smooth Chunk Aggregation (Theorem 2): LSE barrier satisfies min_i h(q_i) - ln(H)/kappa <= h(z_flat) <= min_i h(q_i), trading smoothness vs. safety margin through kappa.",
+        "Late-Stage Activation & Safety Certificate (Theorem 4): Activating the CBF-QP only for tau in [tau_s, 1] avoids perturbing unstructured early noise while guaranteeing h(psi(z,1)) > 0 whenever h_0 > 0 and tau_s <= h_0 / M.",
+        "Bounded 2-Wasserstein Distribution Shift (Theorem 3 & Corollary 1): Proves perturbed flow v_theta + delta_s remains spatially Lipschitz with bounded L2 error away from kinematic singularities, keeping generated chunks in-distribution."
+      ],
+      "training_stages": [
+        "Base VLA Fine-Tuning (No Safety Labels): Fine-tunes pretrained pi_0 on standard teleoperated datasets—84K frames (150 trials, 30 FPS) for SO-101 5-DoF and 180K frames for Quanser QArm 4-DoF.",
+        "Zero-Shot Inference Integration: Wraps the frozen pi_0 flow denoising loop with the qpth-solved LSE CBF-QP (Eq. 19) using wall or spherical kinematic barriers, requiring zero additional training."
+      ],
+      "losses": [
+        "No retraining loss required; inference solves the convex QP: min_delta (1/2)||delta||_2^2 + lambda ||D(z_flat + (v_theta + delta) Delta_tau)||^2 subject to (dh/dz)(v_theta + delta) >= -alpha h(z) and v_min <= D(...) <= v_max."
+      ],
+      "figure": {
+        "path": "assets/decks/barrier-flow-vla/fig_3.jpg",
+        "caption": "Fig. 5 — Hardware rollout with spherical collision barrier (red sphere): CBF-FM makes the VLA hesitate on the unsafe object and safely grasp only the object inside the safe region."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Maze 2D with Two Unseen Obstacles (100 trials, qpth solver)", "SO-101 5-DoF Hardware Pick-and-Place (pi_0, >=20 trials)", "Quanser QArm 4-DoF Hardware Table Cleanup (pi_0, >=20 trials)"],
+      "key_insights": [
+        "On Maze 2D (100% completion across methods), CBF-FM is the only safe planner achieving strictly positive barrier margins on both obstacles (BS1=0.109, BS2=0.046) with 0% trapping (vs. 69% SafeDiffuser, 12% SafeFM).",
+        "Explicit velocity bounds and finite-difference smoothing slash trajectory curvature to 7.2 +/- 0.4 (vs. 68.2-97.7) and acceleration to 3.3 +/- 0.1 (vs. 124.5-195.9) while cutting compute time vs. SafeDiffuser/SafeFM (10.65s vs. 14.41s/14.14s).",
+        "On real hardware, CBF-FM lifts pi_0 safety from 15.0% -> 100.0% on SO-101 (with 77.4% success vs. 75.0% unfiltered and 68.2% post-hoc E2E-CBF) and 0.0% -> 100.0% on QArm (maintaining 100.0% success vs. 75.0% E2E-CBF)."
+      ],
+      "table": {
+        "caption": "Maze 2D Navigation & Real-Robot VLA Manipulation Safety/Success (Tables I & II)",
+        "headers": ["Benchmark / Method", "Safety / BS1", "BS2 / Trap (%)", "Success (%) ↑", "Curvature kappa ↓", "Accel. ↓"],
+        "rows": [
+          ["Maze2D: FM (no safety)", "BS1: -0.762", "-0.938 / 0%", "100.0", "97.7 +/- 1.5", "151.3 +/- 4.8"],
+          ["Maze2D: SafeDiffuser", "BS1: -0.003", "-0.003 / 69%", "100.0", "68.2 +/- 90.3", "124.5 +/- 34.2"],
+          ["Maze2D: SafeFM", "BS1: -0.3031", "0.003 / 12%", "100.0", "75.9 +/- 2.9", "195.9 +/- 22.0"],
+          ["Maze2D: CBF-FM (Ours)", "BS1: 0.109", "0.046 / 0%", "100.0", "7.2 +/- 0.4", "3.3 +/- 0.1"],
+          ["SO-101: No Filter / E2E-CBF", "15.0% / 68.2%", "—", "75.0 / 68.2", "—", "—"],
+          ["SO-101: CBF-FM (Ours)", "100.0%", "—", "77.4", "—", "—"],
+          ["QArm: No Filter / E2E-CBF", "0.0% / 70.0%", "—", "100.0 / 75.0", "—", "—"],
+          ["QArm: CBF-FM (Ours)", "100.0%", "—", "100.0", "—", "—"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/barrier-flow-vla/fig_2.jpg",
+        "caption": "Fig. 4 — Sample Maze 2D trajectories comparing unconstrained FM, SafeDiffuser, SafeFM, and CBF-FM (smooth, collision-free, zero trapping)."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Provides formal safety certificates and bounded 2-Wasserstein distribution-shift theory for flow-matching VLAs without retraining or safety-specific datasets.",
+        "Smooth LSE chunk aggregation resolves both non-differentiability of min-barriers and per-timestep QP blow-up while jointly smoothing trajectories.",
+        "Empirically beats post-hoc CBF filtering on both safety (100% vs. 68-70%) and task success (77.4-100% vs. 68.2-75%) across two physical robot platforms."
+      ],
+      "limitations": [
+        "Evaluated on 2D navigation and static tabletop manipulation barriers (planes and spheres), not yet validated in closed-loop multi-agent autonomous driving simulators.",
+        "Requires accurate kinematic/geometric barrier functions with gradients bounded away from zero (singularity-free workspace assumption in Corollary 1).",
+        "In-loop QP solving still introduces substantial compute overhead relative to unconstrained FM (10.65s vs. 1.38s per Maze2D plan with qpth)."
+      ],
+      "engineering_verdict": "Directly applicable safety-guardrail blueprint for flow-matching driving VLAs: replace post-hoc trajectory clipping with late-denoising LSE CBF-QPs for smoother, in-distribution lane/obstacle compliance—pair with a fast GPU QP solver for 10+ Hz driving.",
+      "discussion_question": "In dynamic autonomous driving scenes with moving agents and predicted occupancy, how should time-varying multi-agent CBFs be aggregated inside an LSE chunk barrier without over-conservatism?"
+    }
+  }
+}

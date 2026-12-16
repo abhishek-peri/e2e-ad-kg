@@ -1,0 +1,102 @@
+{
+  "node_id": "paper/reinflow",
+  "generated_from": "https://arxiv.org/html/2505.22094",
+  "slides": {
+    "title": {
+      "title": "ReinFlow: Fine-tuning Flow Matching Policy with Online Reinforcement Learning",
+      "subtitle": "Converting deterministic flow-matching policies into discrete-time Markov processes via learnable noise injection for exact-likelihood online PPO down to 1 denoising step",
+      "guiding_question": "How can pretrained flow-matching policies be stably fine-tuned with online RL at very few or even one denoising step without intractable ODE likelihood estimation?",
+      "authors": "Tonghe Zhang, Chao Yu, Sichang Su, Yu Wang (Carnegie Mellon University, Tsinghua University, UT Austin)",
+      "venue": "NeurIPS 2025",
+      "date": "2025-05-28",
+      "visual_tags": ["NeurIPS 2025", "Online RL", "Rectified Flow", "1-Step Shortcut Policy"]
+    },
+    "motivation": {
+      "why_important": [
+        "Flow-matching policies (Rectified Flow, Shortcut Models) offer fast few-step continuous action generation, making them ideal for real-time robotics and E2E driving.",
+        "Online RL provides an orthogonal scaling axis that lets policies surpass mediocre, mixed-quality imitation datasets when scaling offline demos or denoising steps plateaus."
+      ],
+      "prior_limitations": [
+        "Continuous-time flow log-likelihood requires integrating velocity divergence via Hutchinson trace estimation, incurring severe Monte Carlo and ODE discretization errors at small step counts (K=1..4).",
+        "Deterministic flow ODE paths have degenerate transition likelihoods and lack a built-in stochastic exploration mechanism for sparse-reward online RL.",
+        "Diffusion RL fine-tuning (DPPO) requires slow multi-step denoising chains, inflating simulation rollout wall-clock time; offline flow RL (FQL) lacks online exploration and is bottlenecked by W2 regularization."
+      ],
+      "key_difference": [
+        "Injects a lightweight learnable Markov Gaussian noise network sigma_theta'(t_k, a^k, o) into each flow step, yielding an exact closed-form joint log-likelihood even at K=1 denoising step.",
+        "Proves a Policy Gradient Theorem for discrete-time Markov process policies (Theorem 4.1), fine-tunes both Rectified Flow and Shortcut Models via PPO, and discards the noise net at test time."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Augment a pretrained flow velocity network with a compact learnable Markov Gaussian noise network for exact-likelihood PPO fine-tuning at 1-4 denoising steps, then discard the noise net for deterministic deployment.",
+      "inputs": "Proprioceptive state o and/or RGB camera images (1-2 views at 96x96 in Robomimic), denoising step t_k, current noisy action chunk a^k, and environment rewards.",
+      "outputs": "Fine-tuned continuous action chunks (4 steps for Gym/Kitchen/Can/Square, 8 steps for Transport) generated deterministically in 1 to 4 flow steps after dropping sigma_theta'.",
+      "modules": [
+        "Pretrained Flow Velocity Network v_theta: Supports diverse flow families including 1-Rectified Flow (ReinFlow-R) and Shortcut Models (ReinFlow-S) trained via offline BC.",
+        "Learnable Noise Injection Network sigma_theta'(t_k, a^k, o): Reuses policy features (only 1.22%-4.23% extra params on Gym; 5.46%-18.91% on visual manipulation) with bounded std [sigma_min, sigma_max].",
+        "Exact Markov Joint Likelihood & PPO Critic: Computes exact Gaussian chain log-probability without trace estimation and optimizes clipped PPO with GAE advantages.",
+        "Optional Entropy / W2 Regularizer: Supports closed-form per-symbol differential entropy regularization (default on state tasks) or tractable W2 distance regularization to the pretrained policy."
+      ],
+      "core_equation": "a^{k+1} ~ N(a^k + v_theta(t_k, a^k, o) Delta t_k, sigma_{theta'}^2(t_k, a^k, o));  grad J = E[A(o,a) * sum_{k=0}^{K-1} grad ln pi(a^{k+1} | a^k, o)]",
+      "figure": {
+        "path": "assets/decks/reinflow/fig_1.jpg",
+        "caption": "Fig. 7 — ReinFlow architecture: injecting learnable Markov noise sigma_theta' into the flow path converts deterministic ODE denoising into a stochastic Markov chain with exact PPO gradients."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Discretization-Error-Free Exact Likelihood: Treating the K-step noisy Euler rollout as a discrete-time Markov chain eliminates Hutchinson trace variance and ODE integration error even at K=1 step.",
+        "State-and-Time Noise Conditioning: Conditioning sigma_theta' on both observation and flow time (o, t) outperforms state-only (o) (Humanoid reward 5076.12 +/- 37.47 vs. 4987.39 +/- 97.82) and naturally decays noise as success nears 100%.",
+        "Entropy Beats W2 Regularization Online: Per-symbol differential entropy regularization accelerates online exploration and outperforms W2 proximity constraints in locomotion, explaining why offline-constrained FQL lags ReinFlow."
+      ],
+      "training_stages": [
+        "Stage 1 — Offline Imitation Pre-Training: Pre-trains 1-ReFlow or Shortcut Model base policies on medium/suboptimal demonstrations (200K offline steps for Gym & Kitchen-complete; 600K for Kitchen-mixed/partial; human teleop for Robomimic).",
+        "Stage 2 — Online PPO Fine-Tuning (ReinFlow): Attaches sigma_theta' and a value critic, runs parallel vectorized rollouts with noise-injected flow sampling, and updates theta_bar = [theta, theta'] via clipped PPO (150-300 iters on Robomimic).",
+        "Stage 3 — Deterministic Deployment: Removes sigma_theta' after fine-tuning to restore a pure deterministic 1-to-4-step flow matching policy with zero extra test-time parameters."
+      ],
+      "losses": [
+        "Exact Markov PPO clipped surrogate objective using joint log-prob ln pi(a^0..a^K | o) = ln N(0,I) + sum_k ln N(a^{k+1} | a^k + v_theta Delta t_k, sigma_{theta'}^2).",
+        "Optional per-symbol differential entropy regularizer R_h = -(1/(K+1)) E[h(a^0..a^K | o)] (default for state tasks) or paired-noise W2 upper bound R_W2 = E[0.5 ||a - a_old||_2^2]."
+      ]
+    },
+    "experiments": {
+      "benchmarks": ["OpenAI Gym Locomotion (Hopper, Walker2d, Ant, Humanoid; 3 seeds)", "Franka Kitchen Long-Horizon Sparse Manipulation (Complete, Mixed, Partial)", "Robomimic Visual Sparse-Reward Manipulation (Can, Square, Transport)"],
+      "key_insights": [
+        "Boosts Rectified Flow episode reward by an average +135.36% across Gym locomotion tasks (e.g., Ant +225.81%, Humanoid +163.49%) while cutting wall-clock time by 82.63% vs. DPPO (62.82% across all tasks).",
+        "Lifts Shortcut Model success rates by an average +40.34% across Kitchen and visual Robomimic tasks (+45.77% average on Robomimic visual tasks: Can 98.5%, Square 74.7% in 1 step; Transport 88.7% in 4 steps), saving 23.20% compute vs. 5-step DDIM DPPO.",
+        "Demonstrates orthogonal RL scaling: ReinFlow lifts Square success from 10.15% -> 20.90% (32 demos), 27.67% -> 61.30% (64 demos), and 25.14% -> 77.40% (100 demos) even at 1 denoising step."
+      ],
+      "table": {
+        "caption": "Pre-Trained vs. ReinFlow Fine-Tuned Performance & Wall-Time Efficiency (Tables 3, 4 & 5)",
+        "headers": ["Task (Backbone / Steps)", "Pre-trained", "ReinFlow Fine-tuned ↑", "Net Gain", "Iter Time (vs. DPPO)"],
+        "rows": [
+          ["Hopper-v2 (1-ReFlow)", "1431.8 +/- 27.6", "3205.3 +/- 32.1", "+123.87%", "11.72s (vs. 99.05s)"],
+          ["Walker2d-v2 (Shortcut)", "2739.2 +/- 134.3", "4254.9 +/- 56.6", "+55.33%", "13.02s (vs. 101.92s)"],
+          ["Ant-v0/v2 (1-ReFlow)", "1230.5 +/- 8.2", "4009.2 +/- 44.6", "+225.81%", "17.47s (vs. 102.01s)"],
+          ["Humanoid-v3 (1-ReFlow)", "1926.5 +/- 41.5", "5076.1 +/- 37.5", "+163.49%", "30.92s (vs. 109.57s)"],
+          ["Kitchen-partial (Shortcut)", "40.00 +/- 0.28%", "84.59 +/- 12.38%", "+44.59%", "—"],
+          ["Can Image (1-ReFlow, 1-step)", "59.00 +/- 3.08%", "98.67 +/- 0.47%", "+39.67%", "1 step vs. 5 DDIM"],
+          ["Square Image (1-ReFlow, 1-step)", "25.00 +/- 1.47%", "74.83 +/- 0.24%", "+49.83%", "1 step vs. 5 DDIM"],
+          ["Transport Image (Shortcut, 4-step)", "30.17 +/- 2.46%", "88.67 +/- 4.40%", "+58.50%", "4 steps vs. 5 DDIM"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/reinflow/fig_2.jpg",
+        "caption": "OpenAI Gym Hopper comparison: ReinFlow achieves dramatic reward growth above behavior cloning with a fraction of DPPO's wall-clock training time."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Theoretically clean, broadly applicable online RL framework for any flow-matching policy (Rectified Flow, Shortcut Models) with exact likelihoods even at K=1 step.",
+        "Eliminates DPPO's multi-step diffusion wall-clock bottleneck (saving 62.82%-82.63% time) while adding zero inference latency after discarding the noise network.",
+        "Thorough sensitivity ablations clarify noise conditioning (o, t), entropy vs. W2 regularization, and beta time-sampling benefits for 1-step RL."
+      ],
+      "limitations": [
+        "Evaluated only on small MLP/visual control actors (0.31M-2.87M parameters) in robotics simulators, not yet scaled to billion-parameter flow-based driving VLAs.",
+        "On-policy PPO favors fast parallel simulator wall-time over sample efficiency, limiting direct real-world RL adoption.",
+        "Performance remains sensitive to task-specific noise magnitude bounds [sigma_min, sigma_max], requiring manual tuning per embodiment."
+      ],
+      "engineering_verdict": "Foundational post-training recipe for closed-loop RL on continuous flow-matching driving planners: inject a lightweight (o, t)-conditioned noise head to unlock exact 1-step PPO/GRPO updates, then strip it for deterministic real-time deployment.",
+      "discussion_question": "When scaling ReinFlow's learnable Markov noise head to a billion-parameter flow-matching driving VLA in closed-loop simulators (like NAVSIM or CARLA), how can [sigma_min, sigma_max] be auto-adapted to keep exploration kinematically safe?"
+    }
+  }
+}

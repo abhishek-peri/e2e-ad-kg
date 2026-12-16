@@ -1,0 +1,109 @@
+{
+  "node_id": "paper/meanfuser",
+  "generated_from": "https://arxiv.org/html/2602.20060",
+  "slides": {
+    "title": {
+      "title": "MeanFuser: Fast One-Step Multi-Modal Trajectory Generation and Adaptive Reconstruction via MeanFlow for End-to-End Autonomous Driving",
+      "subtitle": "Replacing discrete anchor vocabularies and multi-step ODE solvers with Gaussian Mixture Noise, one-step MeanFlow average-velocity generation, and rule-free adaptive reconstruction",
+      "guiding_question": "How can an end-to-end driving planner model continuous multimodal behaviors and generate safe trajectories in a single step without relying on a fixed discrete anchor vocabulary or benchmark score supervision?",
+      "authors": "Junli Wang, Yinan Zheng, Xueyi Liu, Zebin Xing, Pengfei Li, Kun Ma, Hangjun Ye, Guang Chen, Guang Li, Long Chen, Zhongpu Xia, Qichao Zhang (UCAS, Xiaomi EV, Tsinghua AIR, CASIA)",
+      "venue": "CVPR 2026",
+      "date": "2026-02-23",
+      "visual_tags": ["Mid-Training", "MeanFlow", "One-Step Generation", "Vision-Only", "NAVSIM v1 & v2"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real-time end-to-end planners must represent multimodal driving uncertainty while sustaining high control frequencies on onboard hardware.",
+        "Eliminating reliance on discrete anchor sets and simulator reward distillation simplifies training and prevents out-of-vocabulary failures under distribution shift."
+      ],
+      "prior_limitations": [
+        "Anchor-guided generative planners (DiffusionDrive, GoalFlow) discretize the trajectory space into fixed vocabularies, trading off inference speed against OOV failure on unseen maneuvers.",
+        "Standard diffusion and vanilla flow-matching models predict instantaneous velocities along curved paths, requiring multiple ODE/denoising steps that accumulate numerical error and latency.",
+        "Rule- or benchmark-metric-supervised scorers (Hydra-MDP, WoTE) rely on offline simulator submetrics and cannot repair scenes when all sampled proposals are suboptimal."
+      ],
+      "key_difference": [
+        "Replaces fixed discrete vocabularies with a continuous 8-component Gaussian Mixture Noise (GMN) prior fitted via k-means over normalized expert displacements, capturing both multimodality and distinct driving styles.",
+        "Adapts the MeanFlow Identity to directly learn the interval-averaged velocity field u_theta(z_t, r, t | c) via JVP supervision, enabling exact one-step sampling without ODE solver discretization errors.",
+        "Introduces a lightweight Adaptive Reconstruction Module (ARM) supervised solely with expert L1 loss to implicitly select or regenerate a superior trajectory via cross-attention over proposals."
+      ],
+      "figure": {
+        "path": "assets/decks/meanfuser/fig_3.jpg",
+        "caption": "Fig. 2 — Out-of-vocabulary failure scenes: anchor-guided planners (GoalFlow, DiffusionDrive) fail when discrete vocabularies miss the feasible path, whereas MeanFuser's continuous GMN proposals cover optimal trajectories."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Encode RGB camera and ego-state context (dim 128), transport 8 parallel Gaussian Mixture Noise samples into multimodal 4s trajectories in a single MeanFlow step, and fuse/reconstruct the final plan with cross-attention ARM.",
+      "inputs": "Multi-view RGB camera images I_i (camera-only ResNet-34), ego-vehicle state S_i (velocity, acceleration), high-level driving command C_i, and 8 parallel noise samples from GMN.",
+      "outputs": "Final 4-second future ego trajectory (8 waypoints at 2 Hz: x, y, heading) produced via one-step MeanFlow sampling and ARM reconstruction.",
+      "modules": [
+        "Scene Context Encoder (ResNet-34, dim=128): Extracts camera-only BEV features c_bev and ego/command features c_s with an auxiliary lane-map decoding loss L_map.",
+        "Gaussian Mixture Noise (GMN, K=8): Fits k-means clusters on normalized expert trajectory displacements to parameterize a continuous 8-mode Gaussian mixture prior p_0.",
+        "MeanFlow Trajectory Decoder: Lightweight Transformer decoder taking noise queries and attending to (c_bev, c_s, r, t) to predict interval-averaged velocity u_theta(tau_t, r, t | c) for 1-step generation.",
+        "Adaptive Reconstruction Module (ARM): Cross-attention layer over all K sampled proposals and c_bev followed by a projector that implicitly selects or regenerates the final trajectory without PDM score labels."
+      ],
+      "core_equation": "u(z_t, r, t) = v(z_t, t) - (t - r) * (v(z_t, t) * d_z u + d_t u);   x_1 = x_0 + u_theta(x_0, 0, 1 | c)",
+      "figure": {
+        "path": "assets/decks/meanfuser/fig_4.jpg",
+        "caption": "Fig. 3 — Overall MeanFuser architecture: camera/ego encoding with auxiliary map supervision, continuous GMN prior, one-step MeanFlow average velocity decoder u_theta, and ARM trajectory reconstruction."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "MeanFlow JVP Supervision: Computes target mean velocity u_tgt = v(z_t, t) - (t - r)(v * d_z u_theta + d_t u_theta) via torch.autograd.functional.jvp with tangent [v, 0, 1] and stop-gradient, straightening transport paths for single-step sampling.",
+        "Nearest-Component GMN Matching: During training, L_flow is evaluated only on the GMN component nearest to the expert trajectory in Euclidean distance; at inference, parallel sampling across all K=8 components naturally covers distinct styles (speeds spanning 3.45 to 9.11 m/s).",
+        "Implicit Selection & Regeneration (ARM): Unlike naive proposal averaging (which collapses PDMS by -17.8 points to 71.2), ARM uses attention over proposals and c_bev to cut all-off-road failure cases (N_DAC=0) from 58 down to 48."
+      ],
+      "training_stages": [
+        "Prior Fitting: Normalize expert displacement deltas across navtrain and run k-means (K=8) to fit mean and variance for each GMN component (uniform weights pi_k = 1).",
+        "Single-Stage End-to-End Training: Train perception encoder, auxiliary lane decoder, MeanFlow decoder, and ARM jointly with AdamW (weight decay 0.1, cosine lr starting at 2e-4 with 3-epoch warm-up) purely on expert demonstrations."
+      ],
+      "losses": [
+        "Total objective: L = lambda_1 * L_tau + lambda_2 * L_flow + lambda_3 * L_map, with zero simulator PDM score supervision.",
+        "L_flow = ||u_theta(tau_t, r, t | c) - sg(u_tgt)||_1; L_tau = ||tau - tau_hat||_1 for ARM; L_map supervises auxiliary BEV lane map decoding."
+      ],
+      "figure": {
+        "path": "assets/decks/meanfuser/fig_1.jpg",
+        "caption": "Fig. 1(a) — Paradigm shift from discrete anchor vocabularies and multi-step diffusion/flow sampling to MeanFuser's GMN prior, one-step MeanFlow generation, and Adaptive Reconstruction Module."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM v1 navtest (PDMS, ResNet-34)", "NAVSIM v2 navtest (EPDMS, ResNet-34)", "Inference Throughput & Latency (Single NVIDIA H20 GPU)", "Module Ablations & Out-of-Drivable-Area Failure Analysis"],
+      "key_insights": [
+        "Camera-only MeanFuser (54.6M params) hits 89.0 PDMS on NAVSIM v1 and 89.5 EPDMS on NAVSIM v2, outperforming camera+LiDAR DiffusionDrive (88.1 / 88.3), WoTE (88.3), Hydra-MDP (86.5 / 81.4++), and GoalFlow (85.7).",
+        "Runs at 59 FPS overall and 434 Plan FPS on an H20 GPU—accelerating the planning head by 39.45x over GoalFlow (11 Plan FPS) and 5.78x over DiffusionDrive (75 Plan FPS).",
+        "Ablation confirms every component: TransFuser base (84.0) -> +MeanFlow (87.3, 143 DAC=0 failures) -> +GMN (88.2, 58 failures) -> +ARM (89.0, 48 failures), while naive averaging collapses to 71.2 PDMS."
+      ],
+      "table": {
+        "caption": "NAVSIM v1/v2 Closed-Loop Performance & H20 Efficiency Comparison (ResNet-34, Tables 1, 2 & 3)",
+        "headers": ["Method", "Sensor", "Params (M)", "NAVSIM v1 PDMS ↑", "NAVSIM v2 EPDMS ↑", "Plan FPS ↑", "Total FPS ↑"],
+        "rows": [
+          ["TransFuser", "C & L", "55.9", "84.0", "76.7", "3934", "63"],
+          ["UniAD", "C", "—", "83.4", "—", "—", "—"],
+          ["GoalFlow", "C & L", "62.3", "85.7", "—", "11", "10"],
+          ["Hydra-MDP (++)", "C & L", "65.2", "86.5", "81.4", "25", "20"],
+          ["DiffusionDrive", "C & L", "60.7", "88.1", "88.3", "75", "39"],
+          ["WoTE", "C & L", "—", "88.3", "—", "—", "—"],
+          ["MeanFuser (Ours)", "C (Vision-Only)", "54.6", "89.0", "89.5", "434", "59"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/meanfuser/fig_2.jpg",
+        "caption": "Fig. 1(b) — Closed-loop NAVSIM PDMS vs. inference speed and planning-module FPS: MeanFuser dominates the Pareto frontier against GoalFlow, Hydra-MDP, and DiffusionDrive."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "First framework to bring the MeanFlow Identity to E2E autonomous driving, achieving true one-step multimodal trajectory generation at 434 Plan FPS / 59 total FPS.",
+        "Eliminates both LiDAR input and discrete anchor vocabularies via continuous 8-component GMN, outperforming C&L generative baselines on both NAVSIM v1 and v2.",
+        "Rule-free training relying purely on expert demonstrations avoids overfitting to benchmark-specific simulator reward functions."
+      ],
+      "limitations": [
+        "ARM compresses parallel proposals into a single output trajectory, discarding explicit candidate hypotheses needed for downstream world-model verification or multi-metric re-ranking.",
+        "GMN mixing weights are fixed uniformly (pi_k = 1) across all scenes rather than dynamically predicted from scene context.",
+        "Trained purely with imitation losses without explicit hard safety constraint enforcement or closed-loop RL post-training."
+      ],
+      "engineering_verdict": "Standout mid-training baseline for production-oriented E2E planners: one-step MeanFlow + GMN delivers 5.8x faster planning than DiffusionDrive with vision-only inputs—pair with scene-adaptive prior routing and downstream safety verification (e.g., ManeuverFlow) for maximum closed-loop robustness.",
+      "discussion_question": "Can scene-conditioned GMN routing and explicit hypothesis verification match or surpass simulator-distilled planners while retaining MeanFuser's 434 Plan FPS one-step efficiency?"
+    }
+  }
+}

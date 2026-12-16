@@ -1,0 +1,95 @@
+{
+  "node_id": "paper/catg-flow-matching",
+  "generated_from": "https://arxiv.org/html/2510.26292",
+  "slides": {
+    "title": {
+      "title": "Beyond Imitation: Constraint-Aware Trajectory Generation with Flow Matching For End-to-End Autonomous Driving",
+      "subtitle": "Injecting explicit road-compliance constraints and driving-aggressiveness reward conditioning directly into rectified flow matching and Energy Matching",
+      "guiding_question": "How can a pure flow-matching trajectory generator enforce hard road-geometry constraints like Driving Area Compliance and controllable aggressiveness without falling back on imitation learning?",
+      "authors": "Lin Liu, Guanyi Yu, Ziying Song, Junqiao Li, Caiyan Jia, Feiyang Jia, Peiliang Wu, Yandan Luo (Beijing Jiaotong University, Qcraft, Yanshan University, The University of Queensland)",
+      "venue": "arXiv",
+      "date": "2025-10-30",
+      "visual_tags": ["Mid/Post-Training", "Constrained Flow Matching", "Energy Matching", "ICCV NAVSIM v2 2nd Place"]
+    },
+    "motivation": {
+      "why_important": [
+        "Ambiguous urban interactions (unprotected left turns, dense merges) require genuinely diverse multimodal trajectory hypotheses rather than homogenized imitation predictions.",
+        "Embedding hard safety and drivable-area rules directly into the generative transport avoids brittle post-hoc trajectory optimization stages."
+      ],
+      "prior_limitations": [
+        "Imitation-learning planners trained on a single demonstrated trajectory per scene suffer from mode collapse and poor strategy diversity.",
+        "Behavior-cloning-supervised diffusion methods still collapse toward dominant modes, while pure generative planners exhibit high sampling variance from random Gaussian initialization.",
+        "Complex road-geometry constraints such as Driving Area Compliance (DAC) are far harder to inject into opaque generative intermediate states than simple inter-agent distance heuristics."
+      ],
+      "key_difference": [
+        "Replaces behavior cloning with classifier-free guided rectified flow matching conditioned on 8,192 FPS anchors, target points, driving commands, and offline simulator Ego Progress (EP) rewards.",
+        "Introduces three direct constraint-injection mechanisms targeting DAC: Velocity Field correction (CVF), compliant-anchor flow initialization (CIV), and two-stage Energy Matching with ESDF road-boundary penalties (CAT)."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "Fuse TransFuser perception and binary road-map features into a CFG rectified-flow U-Net decoder, enforce DAC via CVF/CIV/ESDF Energy Matching, and rank 100 candidates with a GTRS scorer.",
+      "inputs": "Multi-view images via TransFuser backbone (agent queries Q_ag, ego query Q_eg, BEV features F_B, binary road segmentation M_0,1 + Pos_B), noisy trajectory X_t, and CFG signals (anchor, target point, command, EP reward).",
+      "outputs": "100 constraint-aware multimodal trajectory candidates ranked alongside the 8,192-anchor vocabulary by a pre-trained GTRS (V2-99) scorer.",
+      "modules": [
+        "TransFuser Perception & Road-Map Encoder: Extracts Q_ag, Q_eg, F_B, and converts BEV map segmentation into a binary road map M_0,1 fused with positional encoding Pos_B.",
+        "Cross-Attention Rectified Flow Decoder: Encodes X_t via positional encoding + U-Net encoder, adds time embedding, and applies sequential cross-attention with Q_ag, (F_B, M_0,1, Pos_B), and Q_eg.",
+        "Flexible CFG & Reward Conditioner: Conditions generation on DTW-matched anchors from an 8,192-trajectory FPS vocabulary, target endpoints, one-hot driving commands, and offline NAVSIM simulator EP scores.",
+        "Three-Mechanism Constraint Module (CVF, CIV, CAT): Steers velocity fields toward DAC-compliant anchors, initializes flows from compliant anchors, and fine-tunes with ESDF-based Energy Matching."
+      ],
+      "core_equation": "X_t = t * X_1 + (1 - t) * X_0;   v_t' = v_t + (2 * lambda * (v_t . v_t^c) / ||v_t^c||^2) * v_t^c   (lambda = -0.1)",
+      "figure": {
+        "path": "assets/decks/catg-flow-matching/fig_1.jpg",
+        "caption": "Fig. 1 — CATG architecture with Flow Matching: TransFuser perception/map encoding, offline simulator EP scoring, flexible CFG conditioning, and explicit constraint modules (CVF, CIV, CAT)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Constraining Velocity Field (CVF): Picks a DAC-compliant anchor X_1^C from vocab_anchor, computes ideal velocity v_t^c = X_1^C - X_0, and corrects model velocity v_t with lambda = -0.1.",
+        "Constraining Intermediate Variables (CIV): Replaces random Gaussian initialization X_0 directly with a DAC-compliant anchor X_1^C so the flow starts inside the feasible road manifold and refines it.",
+        "Constraint-Aware Training (CAT) & EP Style Control: Encodes DAC as a Euclidean Signed Distance Field (ESDF) energy function trained via Energy Matching, while setting EP = 1 at inference dials up assertive progress."
+      ],
+      "training_stages": [
+        "Offline Reward Precomputation: Runs every GT trajectory in NavTrain through the NAVSIM simulator to precompute and store Ego Progress (EP) conditioning scores.",
+        "Stage 1 (90 Epochs, NavTrain): Trains rectified flow matching, TransFuser perception, and map segmentation jointly (batch size 64, lr = 2e-4) using DTW-closest anchors from the 8,192-anchor FPS vocabulary.",
+        "Stage 2 (10 Epochs, NavTrain): Fine-tunes only the Flow Matching process under the Energy Matching framework with ESDF road-compliance energy (batch size 64, lr = 2e-4)."
+      ],
+      "losses": [
+        "Stage 1 Rectified Flow MSE: min_v integral_0^1 E[ ||(X_1 - X_0) - v(X_t, t)||^2 ] dt alongside perception and map segmentation losses.",
+        "Stage 2 Energy Matching: Shapes trajectory energy via an ESDF road-boundary function so ascending-energy sampling favors DAC-compliant paths."
+      ],
+      "figure": {
+        "path": "assets/decks/catg-flow-matching/fig_2.jpg",
+        "caption": "Fig. 2 — Anchor-initialized flow sampling (CIV): originating the flow from a DAC-compliant anchor yields road-aligned, physically reasonable trajectories compared to unconstrained noise initialization."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["ICCV NAVSIM v2 End-to-End Driving Challenge (EPDMS)"],
+      "key_insights": [
+        "Secured 2nd place overall and the Innovation Award on the ICCV NAVSIM v2 End-to-End Driving Challenge with an EPDMS score of 51.31 when paired with the open-source GTRS (V2-99) scorer.",
+        "Demonstrates that starting flows from DAC-compliant anchors (CIV) and embedding ESDF road-boundary energy into Stage 2 Energy Matching directly mitigates off-road excursions.",
+        "Serves as the technical competition precursor to GuideFlow (CVPR 2026), establishing the core CVF/CIV/Energy-Matching + EP-reward conditioning design."
+      ],
+      "table": {
+        "caption": "Verified CATG Configuration & ICCV NAVSIM v2 Challenge Result (Section 4)",
+        "headers": ["Benchmark / Setting", "Training Schedule", "Inference Budget", "Scorer", "Verified Result"],
+        "rows": [
+          ["ICCV NAVSIM v2 Challenge", "Stage 1: 90 ep (FM) + Stage 2: 10 ep (EM)", "100 candidates, 100 ODE steps, 8,192 vocab", "GTRS (V2-99)", "51.31 EPDMS (2nd Place, Innovation Award)"]
+        ]
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Directly confronts the hardest geometric constraint in generative E2E driving (road/DAC compliance) inside the flow vector field, initialization state, and Energy Matching training.",
+        "Exposes a clean, interpretable driving-aggressiveness knob by conditioning rectified flow on simulator-computed Ego Progress scores.",
+        "Validated under competitive out-of-distribution evaluation conditions (2nd place + Innovation Award in the ICCV NAVSIM v2 Challenge)."
+      ],
+      "limitations": [
+        "Sampling 100 candidate trajectories with 100 ODE integration steps incurs high inference latency, and naive step reduction degrades trajectory quality.",
+        "Depends on an external pre-trained GTRS (V2-99) scoring model to both select top-100 conditioning anchors and rank final candidates.",
+        "Technical report lacks full per-module ablation tables (later expanded systematically across 4 benchmarks in GuideFlow)."
+      ],
+      "engineering_verdict": "High-value blueprint for constraint-aware generative planning: shows how ESDF Energy Matching and compliant-anchor initialization tame flow variance, though real-time deployment requires few-step distillation or MeanFlow.",
+      "discussion_question": "How much of CATG's 51.31 challenge EPDMS comes from compliant-anchor initialization (CIV) versus Stage 2 ESDF Energy Matching, and can one-step distillation preserve both constraints?"
+    }
+  }
+}

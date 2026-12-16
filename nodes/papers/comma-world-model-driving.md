@@ -16,7 +16,7 @@ tags: [world-model, on-policy-training, future-anchoring, rectified-flow, dit, o
 summary: "Demonstrates the first real-world ADAS driving policy trained purely on-policy inside a learned Future-Anchored Diffusion Transformer World Model, eliminating handcrafted driving rules and achieving 52.49% engaged distance across 40,026 openpilot trips."
 edges:
   builds_on: [paper/gaia-1]
-  uses_technique: [technique/world-model-pretraining, technique/closed-loop-rl-post-training]
+  uses_technique: [technique/flow-matching-e2e-driving, technique/world-model-pretraining, technique/closed-loop-rl-post-training]
   implements_practice: [practice/closed-loop-eval-harness, practice/shadow-mode-data-engine]
   addresses_failure_mode: [failure_mode/causal-confusion, failure_mode/open-loop-closed-loop-gap, failure_mode/sim-to-real-visual-gap]
   authored_by_org: [org/comma-ai]

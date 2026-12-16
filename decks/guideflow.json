@@ -1,0 +1,110 @@
+{
+  "node_id": "paper/guideflow",
+  "generated_from": "https://arxiv.org/html/2511.18729",
+  "slides": {
+    "title": {
+      "title": "GuideFlow: Constraint-Guided Flow Matching for Planning in End-to-End Autonomous Driving",
+      "subtitle": "Unifying rectified flow matching, inference-time flow-state anchoring, and Energy-Based Model constraint refinement for OOD-robust E2E planning",
+      "guiding_question": "How can a generative flow-matching planner directly enforce hard safety constraints and generalize reliably to out-of-domain and adversarial driving scenarios?",
+      "authors": "Lin Liu, Caiyan Jia, Guanyi Yu, Ziying Song, JunQiao Li, Feiyang Jia, Peiliang Wu, Xiaoshuai Hao, Yadan Luo (Beijing Jiaotong University, Qcraft, Yanshan University, IIE CAS, University of Queensland)",
+      "venue": "CVPR 2026",
+      "date": "2025-11-24",
+      "visual_tags": ["Mid/Post-Training", "Constrained Flow Matching", "Energy-Based Model", "NAVSIM / Bench2Drive / NuScenes"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real-world deployment demands multimodal trajectory diversity that remains strictly inside collision-free and drivable-area boundaries even under out-of-distribution (OOD) shifts.",
+        "Encoding physical constraints directly inside the generative manifold eliminates fragile ad-hoc post-processing while improving adversarial safety."
+      ],
+      "prior_limitations": [
+        "Imitative E2E planners (UniAD, VAD, SparseDrive) regress a single demonstrated trajectory per scene and collapse toward one dominant mode.",
+        "Truncation-trained diffusion planners (DiffusionDrive) supervise only the final refinement stage, causing sampled paths to converge back toward a single mode.",
+        "Explicitly supervised generative planners (DiffusionPlanner, Diff-VLA) have opaque sampling dynamics that either ignore hard constraints during training or inject energy biasing only at test time."
+      ],
+      "key_difference": [
+        "Combines classifier-free intent/reward guidance (plan anchors, goal points, commands, Ego Progress style) with three explicit Constrained Generation mechanisms: CVF, inference-only CF truncation, and unified EBM refinement (RFE).",
+        "Unlike DiffusionDrive's training-time truncation, CF intervenes once at inference (step k_c) to anchor deviating paths without distorting learned conditional flows, while RFE learns generalizable constraint-energy basins for OOD scenes."
+      ],
+      "figure": {
+        "path": "assets/decks/guideflow/fig_1.jpg",
+        "caption": "Fig. 1 — Comparison of Imitative E2E planners (mode collapse), unconstrained Generative E2E planners (safety violations), and GuideFlow's constraint-guided flow matching."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Condition a BEV-attended rectified flow decoder via CFG on plan anchors and Ego Progress rewards, then enforce hard safety rules via inference flow-state anchoring (CF) and unified EBM energy refinement (RFE).",
+      "inputs": "Multi-view camera images lifted to BEV features F_bev (agent tokens Q_agent, map tokens Q_map), flow state x_t, dynamic intent condition (256-anchor FPS vocabulary C_p, goal C_g, or command C_d), and style reward C_r (EP).",
+      "outputs": "Constraint-satisfying multimodal trajectory proposals (N=256 conditioned on anchors), optionally ranked by GTRS-Dense scorer on NAVSIM.",
+      "modules": [
+        "Perception-Conditioned Flow Generator: Embeds x_t via MLP + sinusoidal time encoding and applies sequential cross-attention over Q_agent and Q_map to predict velocity v_theta(x_t, t).",
+        "Classifier-Free Intent & Reward Guidance: Masks intent (C_p/C_g/C_d) and EP aggressiveness reward C_r with probability p=0.2 during training; scales guidance at test time via gamma.",
+        "Constraining Velocity Field (CVF) & Flow States (CF): CVF aligns v_t toward a feasible anchor velocity (lambda=0.1); CF performs single-shot inference anchoring at step k_c (k_c=40-50 of K=100) using a constraint-satisfying anchor x_1^c.",
+        "Refining Flow by EBM (RFE): Interprets the t > 1 refinement phase via Energy Matching with constraint-violation energy E_theta(x_t), minimizing L_RFE = E_theta(x^(1)) - E_theta(x_1) so low-energy basins align with feasible paths."
+      ],
+      "core_equation": "v_theta^guide = (1 - gamma) * v_theta(x_t, t) + gamma * v_theta(x_t, t, c);   L_RFE = E_theta(x^(1)) - E_theta(x_1)",
+      "figure": {
+        "path": "assets/decks/guideflow/fig_2.jpg",
+        "caption": "Fig. 2 — Overall GuideFlow architecture: multi-view BEV perception tokens Q_agent/Q_map, dynamic CFG intent/reward conditioning, and constrained flow-EBM trajectory generation."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Why CF Beats CVF (+1.6 EPDMS): Per-step velocity correction (CVF) repeatedly perturbs path smoothness, whereas single-shot state anchoring (CF at k_c=40-50) fixes drift once and lets the flow smoothly adapt.",
+        "Why RFE Drives OOD Generalization: Learning a constraint-violation energy surrogate E_theta(x_t) = ||j(f_{t>1}(x_t)) - j(x_t)||^2 lifts Navhard Stage 2 (OOD) EPDMS from 40.0 to 45.3 alone and 47.9 combined with CF.",
+        "Controllable Aggressiveness Trade-Off (RAS): Setting EP reward to 1 boosts Ego Progress from 79.6 to 82.3 and Stage 1 EPDMS from 54.9 to 60.1, but reduces overall EPDMS by 0.8 (27.1 -> 26.3) as aggressive paths stress safety margins."
+      ],
+      "training_stages": [
+        "NAVSIM Protocol: Built on TransFuser (ResNet-34), trained 100 epochs on NavTrain (lr = 2e-4); evaluated both scorer-free and with GTRS-Dense (V2-99) scorer on Navhard Two-Stage.",
+        "Bench2Drive Protocol: Replaces Hydra-Next trajectory generator with GuideFlow (2 cameras), trained 20 epochs on 1,000 base clips (lr = 2e-4) and evaluated on 220 closed-loop CARLA routes.",
+        "NuScenes & Zero-Shot ADV-NuScenes Protocol: Initialized from SparseDrive Stage-1 perception (ResNet-50), finetuned 8 epochs on 700 NuScenes scenes (lr = 2e-4); ADV-NuScenes (150 adversarial scenes) strictly held out for zero-shot OOD testing."
+      ],
+      "losses": [
+        "Rectified Flow MSE: L_RF = E[ ||v_theta(x_t, t) - (x_1 - x_0)||^2 ] with p = 0.2 classifier-free condition dropout.",
+        "EBM Constraint Refinement: L_RFE = E_theta(x^(1)) - E_theta(x_1), pushing generated endpoints into low-energy collision-free, road-compliant basins."
+      ],
+      "figure": {
+        "path": "assets/decks/guideflow/fig_3.jpg",
+        "caption": "Fig. 3 — Three Constrained Generation strategies in GuideFlow: Constraining the Velocity Field (CVF), single-shot Constraining the Flow States (CF), and Refining the Flow by EBM (RFE)."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM Navhard Two-Stage (EPDMS)", "Bench2Drive CARLA 220 Routes (DS / SR)", "NuScenes Open-Loop (Collision Rate)", "Zero-Shot ADV-NuScenes Adversarial OOD (Collision Rate)"],
+      "key_insights": [
+        "Sets SOTA on NAVSIM Navhard: 27.1 EPDMS without scorer (29.0 with Plan Anchor ablation, beating DiffusionDrive 24.2 and LTF 23.1) and 43.0 EPDMS with GTRS-Dense scorer (+1.3 over GTRS-Dense 41.7, ahead of DriveSuprim 42.1).",
+        "Leads closed-loop Bench2Drive with 75.21 Driving Score and 51.36% Success Rate using only 2 cameras, beating Hydra-Next (73.86 / 50.00%), DriveAdapter (64.22 / 33.08%), UniAD (45.81 / 16.36%), and VAD (42.35 / 15.00%).",
+        "Achieves lowest collision rate on NuScenes (0.07% avg; 0.00% @ 1s) and zero-shot adversarial ADV-NuScenes (0.73% avg vs. SparseDrive 1.02% and DiffusionDrive 1.67%)."
+      ],
+      "table": {
+        "caption": "Multi-Benchmark Comparison Across NAVSIM Navhard, Bench2Drive, NuScenes & ADV-NuScenes (Tables 1, 2 & 3)",
+        "headers": ["Method", "Navhard EPDMS ↑", "Bench2Drive DS ↑", "Bench2Drive SR (%) ↑", "NuScenes CR (%) ↓", "ADV-NuS CR (%) ↓"],
+        "rows": [
+          ["UniAD", "—", "45.81", "16.36", "0.61", "3.95"],
+          ["VAD", "—", "42.35", "15.00", "0.21", "7.05"],
+          ["SparseDrive", "—", "—", "—", "0.08", "1.02"],
+          ["DiffusionDrive", "24.2 (No Scorer)", "—", "—", "—", "1.67"],
+          ["Hydra-Next", "—", "73.86", "50.00", "—", "—"],
+          ["GTRS-Dense (V2-99)", "41.7 (Scorer)", "—", "—", "—", "—"],
+          ["DriveSuprim (V2-99)", "42.1 (Scorer)", "—", "—", "—", "—"],
+          ["GuideFlow (Ours)", "27.1 / 43.0 (+Scorer)", "75.21", "51.36", "0.07", "0.73"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/guideflow/fig_4.jpg",
+        "caption": "Fig. 4 — Qualitative comparison vs. DiffusionDrive: GuideFlow maintains stationary safety behind leading vehicles, executes smooth lane changes/turns, and avoids collisions."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Unified CVF + CF + RFE constraint toolkit systematically validated across four complementary open-loop, adversarial OOD, and closed-loop benchmarks.",
+        "Inference-only flow-state anchoring (CF) plus EBM constraint refinement (RFE) yields dramatic OOD safety gains without breaking flow smoothness during training.",
+        "Cleanly plugs into heterogeneous E2E backbones (TransFuser, SparseDrive, Hydra-Next) while enabling dynamic EP style conditioning."
+      ],
+      "limitations": [
+        "Requires K = 100 integration steps for peak accuracy—reducing K to 50 / 25 / 10 drops Navhard EPDMS from 27.1 down to 25.5 / 23.3 / 21.9.",
+        "Inference runs at 3.6 FPS on an RTX 4090 (vs. 9.0 FPS for SparseDrive), making few-step distillation (reflow / MeanFlow) necessary for onboard deployment.",
+        "Plan Anchor conditioning outperforms goal points and driving commands, meaning quality still benefits from an informative anchor prior."
+      ],
+      "engineering_verdict": "Gold-standard recipe for constraint-aware OOD robustness in flow-matching planners—combining single-shot CF anchoring with RFE energy training should be paired with MeanFlow/reflow distillation to close its 3.6 FPS latency gap.",
+      "discussion_question": "Can GuideFlow's RFE Energy-Based constraint loss be combined with one-step MeanFlow or adaptive time-stepping so OOD safety holds at 20+ Hz?"
+    }
+  }
+}

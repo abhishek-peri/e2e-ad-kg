@@ -1,0 +1,107 @@
+{
+  "node_id": "paper/driveflow",
+  "generated_from": "https://arxiv.org/html/2511.18713",
+  "slides": {
+    "title": {
+      "title": "DriveFlow: Rectified Flow Adaptation for Robust 3D Object Detection in Autonomous Driving",
+      "subtitle": "Training-free frequency-decomposed velocity adaptation of frozen T2I flow models for >30x faster OOD 3D detection data enhancement",
+      "guiding_question": "How can pre-trained Text-to-Image rectified-flow models synthesize weather- and corruption-robust 3D driving data without corrupting 3D foreground geometry or requiring model retraining?",
+      "authors": "Hongbin Lin, Yiming Yang, Chaoda Zheng, Yifan Zhang, Shuaicheng Niu, Zilu Guo, Yafeng Li, Gui Gui, Shuguang Cui, Zhen Li (CUHK-Shenzhen, Xpeng Motors, MiroMind AI, NTU)",
+      "venue": "AAAI 2026",
+      "date": "2025-11-24",
+      "visual_tags": ["Pre-Training", "Data Engine", "Rectified Flow", "AAAI 2026"]
+    },
+    "motivation": {
+      "why_important": [
+        "Vision-centric 3D detectors are cost-effective foundations for E2E driving but collapse under out-of-distribution weather, night, blur, and sensor corruptions.",
+        "Offline training-data enhancement boosts OOD perception robustness with zero added test-time compute on the vehicle."
+      ],
+      "prior_limitations": [
+        "Training-based scene generators (ControlNet, MagicDrive, GAIA) require massive paired data and auxiliary network training; ControlNet breaks under multi-weather 6x augmentation (0.00 AP on MonoFlex).",
+        "Inversion-based T2I editors (DriveGEN on SD1.5/SD2.1) require slow, inaccurate DDIM inversion (~168–177 s/img) and neglect background semantic/temporal consistency.",
+        "Inversion-free rectified-flow editing (FlowEdit) is fast but drops or shifts 3D foreground objects even when prompted with Qwen2.5-VL descriptions."
+      ],
+      "key_difference": [
+        "Applies Gaussian frequency decomposition (low-pass V_L vs. high-frequency residual V_H) directly to the source and target velocity fields of frozen SD3 / FLUX models.",
+        "Combines High-Frequency Foreground Preservation inside 2D box masks with Dual-Frequency Background Optimization to get strong weather edits, exact 3D box alignment, and temporal stability at >30x higher speed."
+      ],
+      "figure": {
+        "path": "assets/decks/driveflow/fig_2.jpg",
+        "caption": "Fig. 2 — DriveFlow vs. inversion-based DriveGEN: adapting pre-trained T2I rectified-flow models (SD3) achieves much faster and stronger OOD data enhancement."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Adapt the target velocity field of a frozen T2I rectified-flow model along a FlowEdit noise-free ODE path using frequency-decomposed foreground preservation and dual-frequency background losses.",
+      "inputs": "Labeled driving RGB image X_0^src, 2D object bounding-box layout mask M, source prompt c_src (e.g., sunny urban scene), and target OOD condition prompt c_tar (e.g., snow/rain/fog/night).",
+      "outputs": "Geometrically faithful OOD-augmented driving images preserving original 3D object labels, mixed with real data to train monocular, multi-view, or temporal 4D 3D detectors.",
+      "modules": [
+        "Inversion-Free Rectified Flow Path (FlowEdit Backbone): Constructs noise-free editing updates V_t^Delta = V'_t^tar - V_t^src using frozen SD3 / SD3.5-medium or FLUX.1-dev over T=50 steps (adapting N_max=33 steps).",
+        "Gaussian Frequency Decomposer: Splits source and target velocities via 5x5 Gaussian blur (sigma=1) into slowly varying V_{L,t} (lighting/weather style) and high-frequency V_{H,t} (3D object geometry & edges).",
+        "High-Frequency Foreground Preservation: Minimizes masked L2 distance L_obj between V_{H,t}^tar and V_{H,t}^src inside object mask M so vehicles, pedestrians, and cyclists stay locked to their 3D annotations.",
+        "Dual-Frequency Background Optimization: Minimizes low-frequency cosine similarity L_div in background M_bar to drive diverse weather shifts while L_bg constrains high-frequency background drift for semantic & temporal consistency."
+      ],
+      "core_equation": "L_total = lambda_1 * L_obj(V_{H,t}^tar, V_{H,t}^src; M) + lambda_2 * L_div(V_{L,t}^tar, V_{L,t}^src; M_bar) + lambda_3 * L_bg(V_{H,t}^tar, V_{H,t}^src; M_bar)",
+      "figure": {
+        "path": "assets/decks/driveflow/fig_4.jpg",
+        "caption": "Fig. 4 — DriveFlow pipeline: frequency decomposition of V_t^src and V_t^tar enables High-Frequency Foreground Preservation (L_obj) and Dual-Frequency Background Optimization (L_div + L_bg)."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Learnable Per-Step Target Velocity Optimization: Treats V_t^tar as a learnable vector updated for N_n=5 inner iterations per step across N_max=33 of T=50 steps—requiring zero fine-tuning of frozen T2I weights.",
+        "Preserving Minority Classes & 3D Labels: High-frequency foreground alignment (lambda_1=5) keeps small/occluded Pedestrians and Cyclists intact where FlowEdit and ControlNet hallucinate or erase them.",
+        "Temporal Consistency for 4D Detectors: Background high-frequency regularization (lambda_3=1) prevents frame-to-frame texture collapse, allowing augmented frames to improve temporal BEVDet4D on real Rainy/Night nuScenes."
+      ],
+      "training_stages": [
+        "Offline Data Augmentation (Single A100): Edits KITTI (1248x368) or nuScenes (1344x768, 3k daytime images for Snow) with SD3/SD3.5-medium (5.04 s/img) or FLUX.1-dev (13.78 s/img).",
+        "Standard Detector Training: Trains off-the-shelf 3D detectors (MonoFlex, MonoGround, MonoCD; BEVFormer-tiny for 24 epochs; BEVDet4D) on combined real + DriveFlow-augmented images with zero inference overhead."
+      ],
+      "losses": [
+        "Foreground Preservation: L_obj = (1/|M|) || M * (V_{H,t}^tar - V_{H,t}^src) ||_2^2 (lambda_1 = 5).",
+        "Background Diversity & Regularization: L_div = (1/|M_bar|) sum_{M_bar} cos(V_{L,t}^tar, V_{L,t}^src) (lambda_2 = 1) and L_bg = (1/|M_bar|) || M_bar * (V_{H,t}^tar - V_{H,t}^src) ||_2^2 (lambda_3 = 1)."
+      ],
+      "figure": {
+        "path": "assets/decks/driveflow/fig_3.jpg",
+        "caption": "Fig. 3 — Even with Qwen2.5-VL prompts, vanilla FlowEdit misaligns or drops 3D foreground objects, whereas DriveFlow preserves exact 3D object geometry using only target conditions and 2D box layouts."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["KITTI-C (13 OOD corruptions, MonoFlex/MonoGround/MonoCD, Car/Ped/Cyc)", "nuScenes-C / Robo3D (8 corruptions, BEVFormer-tiny mAP & NDS)", "Real-World nuScenes Rainy & Night (Temporal BEVDet4D)", "Augmentation Speed (s/img on A100)"],
+      "key_insights": [
+        "With Snow-only augmentation, DriveFlow improves KITTI-C by +14.54 mAP and outperforms 6-augmentation DriveGEN across both Car and minority Pedestrian/Cyclist classes (e.g., MonoFlex Fog AP: Car 19.58 -> 40.62 Snow / 45.16 6x; Pedestrian 5.61 -> 19.70 Snow / 20.23 6x).",
+        "Outperforms DriveGEN on all 8 nuScenes-C corruptions for BEVFormer-tiny (21.00 vs. 20.52 mAP; 32.93 vs. 32.69 NDS) and boosts temporal BEVDet4D on real Rainy+Night nuScenes (+1.96 mAP, +0.60 NDS).",
+        "Achieves >30x speed-up over DriveGEN (5.04 s/img on SD3.5-medium and 13.78 s/img on FLUX.1-dev vs. 176.63 s/img for DriveGEN SD1.5)."
+      ],
+      "table": {
+        "caption": "Multi-View nuScenes-C, Temporal Real-World OOD & Generation Speed (Tables 2, 3, 4 & 5)",
+        "headers": ["Evaluation Task / Backbone", "Baseline", "DriveGEN", "DriveFlow (Ours)", "Gain / Speed"],
+        "rows": [
+          ["nuScenes-C BEVFormer-tiny mAP ↑ (3k Snow)", "19.15", "20.52", "21.00", "+1.85 mAP (best all 8)"],
+          ["nuScenes-C BEVFormer-tiny NDS ↑ (3k Snow)", "30.69", "32.69", "32.93", "+2.24 NDS"],
+          ["nuScenes Real Rainy+Night BEVDet4D mAP ↑", "25.89 (Night 19.40)", "—", "27.85 (Night 22.04)", "+1.96 mAP (+2.64 Night)"],
+          ["nuScenes Real Rainy+Night BEVDet4D NDS ↑", "36.68", "—", "37.28", "+0.60 NDS"],
+          ["KITTI-C MonoFlex Fog AP (Car / Ped) ↑", "19.58 / 5.61", "27.85 / 8.80 (Snow)", "40.62 / 19.70 (Snow)", "Beats 6x DriveGEN"],
+          ["Augmentation Latency (1248x368, A100) ↓", "—", "176.63 s (SD1.5)", "5.04 s (SD3.5-med)", ">30x speed-up (13.78s FLUX)"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/driveflow/fig_1.jpg",
+        "caption": "Fig. 1 — KITTI-C MonoFlex comparison: DriveFlow with only Snow augmentation surpasses 6-augmentation DriveGEN and brings major gains on minority Pedestrians."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Completely training-free and backbone-agnostic across modern T2I flow models (SD3, SD3.5-medium, FLUX.1-dev) with >30x faster generation than DDIM-inversion methods.",
+        "Frequency-decomposed velocity losses cleanly protect 3D object labels and temporal consistency without extra segmentation/ControlNet modules.",
+        "Zero runtime overhead for deployed perception models, transferring across monocular, multi-view BEV, and temporal 4D detectors."
+      ],
+      "limitations": [
+        "Focuses exclusively on perception-stage 3D detection robustness; downstream impact on closed-loop E2E trajectory planning is not evaluated.",
+        "Requires 2D bounding-box layouts to build foreground masks M, so unlabeled raw driving logs still need auto-labeling before editing.",
+        "Per-image inner velocity optimization (5 iterations x 33 steps = 5.04 s/img) is fast for offline data engines but still offline-only."
+      ],
+      "engineering_verdict": "Immediately practical pre-training data-engine recipe for perception teams: swap slow SD1.5 inversion pipelines for DriveFlow on SD3.5-medium to synthesize label-exact adverse-weather 3D datasets.",
+      "discussion_question": "Can DriveFlow's high-frequency foreground velocity lock extend from static multi-view images to multi-camera video flow models to synthesize temporally coherent long-tail training clips for E2E planners?"
+    }
+  }
+}

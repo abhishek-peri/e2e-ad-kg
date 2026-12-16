@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/goalflow",
+  "generated_from": "https://arxiv.org/html/2503.05689",
+  "slides": {
+    "title": {
+      "title": "GoalFlow: Goal-Driven Flow Matching for Multimodal Trajectories Generation in End-to-End Autonomous Driving",
+      "subtitle": "Constraining 1–5 step rectified-flow trajectory generation with a drivable-area-aware goal point vocabulary and shadow-trajectory fallback",
+      "guiding_question": "How can generative flow-matching planners eliminate unconstrained trajectory divergence and achieve near-real-time inference without sacrificing drivable-area safety?",
+      "authors": "Zebin Xing, Xingyu Zhang, Yang Hu, Bo Jiang, Tong He, Qian Zhang, Xiaoxiao Long, Wei Yin (Horizon Robotics, UCAS, HUST, Shanghai AI Lab, Nanjing Univ.)",
+      "venue": "CVPR 2025",
+      "date": "2025-03-07",
+      "visual_tags": ["Mid-Training", "Flow Matching", "Goal-Conditioned", "CVPR 2025"]
+    },
+    "motivation": {
+      "why_important": [
+        "Multimodal E2E planners must generate diverse yet road-compliant trajectories within strict onboard latency budgets (~10–50 ms).",
+        "Drivable Area Compliance (DAC) and ego progress are frequently degraded when unconstrained diffusion models scatter proposals off-road."
+      ],
+      "prior_limitations": [
+        "Unconstrained diffusion planners (Diffusion-ES) emit highly divergent trajectories, requiring expensive HD-map scoring or kinematic rollouts at inference.",
+        "Regression planners conditioned on coarse commands (VAD) or sparse goal clusters degrade sharply whenever the guiding prior deviates from the scene.",
+        "Multi-step DDPM/DDIM diffusion follows curved denoising trajectories that are too slow for real-time autonomous driving."
+      ],
+      "key_difference": [
+        "Decomposes planning into scoring a dense 4096–8192 goal-point vocabulary (combining Distance Score and 4-corner shadow-vehicle DAC Score) followed by goal-conditioned Rectified Flow.",
+        "Generates multimodal trajectories in 5 steps (49.0 ms, 90.3 PDMS) or even 1 step (10.4 ms, 88.9 PDMS) and guards against bad goal predictions via a goal-masked shadow trajectory."
+      ],
+      "figure": {
+        "path": "assets/decks/goalflow/fig_1.jpg",
+        "caption": "Fig. 1 — Standalone generative models produce overly divergent trajectories with blurred mode boundaries, whereas GoalFlow uses goal-point guidance to constrain high-quality multimodal generation."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Fuse camera and LiDAR into BEV features, select the highest Distance+DAC goal from a dense clustered endpoint vocabulary, and generate 128–256 multimodal trajectories via 1–5 step Rectified Flow.",
+      "inputs": "Concatenated front/front-left/front-right camera images I, 5-sensor fused LiDAR L, and ego kinematic status F_ego.",
+      "outputs": "Optimal 4-second (2 Hz -> 10 Hz LQR) ego trajectory selected from 128/256 goal-conditioned multimodal candidates (or unconditioned shadow fallback).",
+      "modules": [
+        "Perception Module (TransFuser): Fuses image (V2-99 or ResNet-34) and LiDAR backbones across transformer blocks into BEV feature F_bev with auxiliary HD-map and 3D-box supervision.",
+        "Goal Point Construction Module: Clusters training endpoints into N=4096/8192 goal points V={g_i}; a Transformer Scorer Decoder predicts Distance Score delta^dis and binary DAC Score delta^dac for every goal.",
+        "Goal-Driven Rectified Flow Planner: Concatenates environment tokens F_env, sinusoidal goal/time embeddings, and noisy state x_t through N attention layers to predict straight-line velocity v_hat_t = tau^norm - x_0.",
+        "Trajectory Selector & Shadow Fallback: Ranks candidates by minimax-normalized goal distance and ego progress, falling back to a goal-masked shadow trajectory if large deviation signals goal error."
+      ],
+      "core_equation": "delta_i^final = w_1 * log(delta_i^dis) + w_2 * log(delta_i^dac);   x_t = (1 - t) x_0 + t tau^norm;   tau^norm_hat = x_0 + (1/n) * sum_i v_hat_{t_i}",
+      "figure": {
+        "path": "assets/decks/goalflow/fig_2.jpg",
+        "caption": "Fig. 2 — GoalFlow architecture: TransFuser Perception Module, Goal Point Construction Module over vocabulary V, and Rectified-Flow Trajectory Planning Module."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Shadow-Vehicle DAC Labeling: Evaluates every candidate goal g_i = (x_i, y_i, theta_i) by checking whether all 4 corners of an ego-sized shadow vehicle polygon lie strictly inside the drivable area D, raising NAVSIM DAC from 92.8 (TransFuser) to 98.3.",
+        "Initial Noise Variance Control: Sampling x_0 ~ N(0, sigma^2 I) with sigma=0.1 balances multimodality and smoothness (90.3 PDMS, 100 CF); sigma=0.2 collapses Comfort to 32.0 and PDMS to 49.0.",
+        "Goal-Masked Shadow Trajectory: Trained with classifier-free conditioning dropout, masking the goal at inference produces a scene-only shadow trajectory that overrides the main output if the chosen goal is erroneous."
+      ],
+      "training_stages": [
+        "Stage 1 (Perception Pre-Training): Optimizes the TransFuser camera+LiDAR BEV backbone exclusively with HD-map, 3D-box classification, and 3D-box location losses.",
+        "Stage 2 (Goal Scorer & Flow Planner Training): Trains Goal Point Scorer on softmax distance + binary DAC labels and Rectified Flow planner with GT endpoint conditioning + CFG masking on 4x8 RTX 4090/3090 GPUs."
+      ],
+      "losses": [
+        "Perception Loss: L_perception = 10.0 * L_HD + 1.0 * L_bbox + 10.0 * L_loc.",
+        "Goal & Planner Losses: L_goal = 1.0 * L_dis + 0.005 * L_dac (cross-entropy over vocabulary V); L_planner = |v_t - v_hat_t| (L1 velocity matching)."
+      ],
+      "figure": {
+        "path": "assets/decks/goalflow/fig_3.jpg",
+        "caption": "Fig. 3(a) — Detailed structure of the Transformer-based Goal Point Scorer Decoder predicting Distance and Drivable Area Compliance scores from (F_v + F_ego) and F_bev."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["NAVSIM Test (PDMS & submetrics, OpenScene 1192 trainval / 136 test)", "Component Ablation (M0 -> M3)", "Denoising Step Latency Study (T = 20, 10, 5, 1)", "Noise Scale & Model Scaling Ablations"],
+      "key_insights": [
+        "Achieves 90.3 PDMS on NAVSIM Test (+6.3 over TransFuser/PARA-Drive 84.0), jumping +5.5 in DAC (98.3) and +5.7 in EP (85.0); oracle GT goal hits 92.1 PDMS (approaching Human 94.8).",
+        "Single-step inference (T=1) takes just 10.4 ms (6% of 20-step denoising time 177.8 ms) while keeping 88.9 PDMS (only 1.6% drop from optimal T=5 at 49.0 ms / 90.3 PDMS).",
+        "Progressive ablation proves each component: Base Rectified Flow M0 (85.6) -> +Distance Score M1 (88.5) -> +DAC Score M2 (89.4) -> +Trajectory Scorer & shadow check M3 (90.3)."
+      ],
+      "table": {
+        "caption": "NAVSIM Test SOTA Comparison & Denoising Step Latency Trade-Off (Tables 1, 2 & 3)",
+        "headers": ["Method / Setting", "Steps (T)", "Inf. Time", "NC ↑", "DAC ↑", "TTC ↑", "EP ↑", "PDMS ↑"],
+        "rows": [
+          ["UniAD", "—", "—", "97.8", "91.9", "92.9", "78.8", "83.4"],
+          ["TransFuser / PARA-Drive", "—", "—", "97.7 / 97.9", "92.8 / 92.4", "92.8 / 93.0", "79.2 / 79.3", "84.0"],
+          ["GoalFlow M0 (Base Rectified Flow)", "5", "—", "97.9", "94.2", "94.2", "79.9", "85.6"],
+          ["GoalFlow (1-step Fast Mode)", "1", "10.4 ms", "98.4", "97.8", "94.1", "84.5", "88.9"],
+          ["GoalFlow (20-step)", "20", "177.8 ms", "98.3", "98.1", "94.3", "84.7", "89.9"],
+          ["GoalFlow (Ours, Default 5-step)", "5", "49.0 ms", "98.4", "98.3", "94.6", "85.0", "90.3"],
+          ["GoalFlow† (Oracle GT Goal)", "5", "—", "99.8", "97.9", "98.6", "85.4", "92.1"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/goalflow/fig_4.jpg",
+        "caption": "Fig. 3(b) — Spatial score distributions over the dense goal-point vocabulary showing Distance Score, DAC Score, and combined Final Score concentrating on drivable road goals."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Pioneering CVPR 2025 demonstration that Rectified Flow delivers 1-step (10.4 ms) real-time trajectory generation without diffusion latency penalties.",
+        "Explicitly factoring Drivable Area Compliance into a dense endpoint scorer eliminates off-road trajectory divergence (+5.5 DAC over baselines).",
+        "Shadow-trajectory fallback via CFG goal masking provides a lightweight self-check against goal misprediction."
+      ],
+      "limitations": [
+        "Committing to a single argmax goal point before flow generation bottlenecks true multi-goal branching (e.g., simultaneously exploring left-pass vs. yield).",
+        "Extremely sensitive to initial noise scale sigma (>0.1 causes severe Comfort collapse from 100 to 32.0 / 2.23) and relies on larger V2-99/1024 backbones for top scores.",
+        "Evaluated only on NAVSIM open/pseudo-closed-loop without multi-agent reactive closed-loop or RL post-training."
+      ],
+      "engineering_verdict": "A landmark production-friendly flow planner: 1–5 step Rectified Flow plus drivable-area goal scoring is fast and simple—extend it to top-K multi-goal branching and simulator-reward scoring for next-gen stacks.",
+      "discussion_question": "Since oracle GT endpoints lift GoalFlow from 90.3 to 92.1 PDMS (and NC from 98.4 to 99.8), should future work sample trajectories from the top-K diverse goals jointly rather than conditioning on a single argmax goal?"
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/flow-planner",
+  "generated_from": "https://arxiv.org/html/2510.11083",
+  "slides": {
+    "title": {
+      "title": "Flow Matching-Based Autonomous Driving Planning with Advanced Interactive Behavior Modeling",
+      "subtitle": "Overlapping trajectory tokenization, scale-adaptive heterogeneous fusion, and agent-masked CFG flow matching for closed-loop interactive driving",
+      "guiding_question": "How can a pure learning-based flow-matching planner model intricate multi-agent traffic interactions in closed loop without relying on handcrafted anchors or rule-based refinement?",
+      "authors": "Tianyi Tan, Yinan Zheng, Ruiming Liang, Zexu Wang, Kexin Zheng, Jinliang Zheng, Jianxiong Li, Xianyuan Zhan, Jingjing Liu (AIR Tsinghua University, CASIA, CUHK)",
+      "venue": "NeurIPS 2025",
+      "date": "2025-10-13",
+      "visual_tags": ["Mid-Training", "Flow Matching", "Interactive Planning", "NeurIPS 2025"]
+    },
+    "motivation": {
+      "why_important": [
+        "Real-world urban driving hinges on closed-loop interactions—aborting unsafe lane changes, timing unprotected left turns, and yielding to jaywalkers—where static imitation policies fail.",
+        "Pure learning-based planners that match or exceed 90 on nuPlan without rule-based crutches unlock scalable data-driven driving."
+      ],
+      "prior_limitations": [
+        "Single-token trajectory representations over-compress temporal interactions, whereas per-timestep or autoregressive tokenization compounds errors in closed loop.",
+        "Vanilla Transformers poorly fuse heterogeneous static lanes and dynamic agents, letting distant irrelevant traffic drown out critical interacting vehicles.",
+        "Scarcity of interactive demonstrations biases naive BC policies toward ignoring neighbors or overreacting conservatively; strong anchor/goal priors conflict with reactive maneuvers."
+      ],
+      "key_difference": [
+        "Tokenizes trajectories into overlapping segments (L_seg=20, L_overlap=10) with an overlap consistency loss, balancing kinematic smoothness and fine-grained temporal interaction.",
+        "Pairs separate modality adaLN/FFN projections + distance-scaled attention with neighbor-masked Classifier-Free Guidance (CFG) along a 4-step Conditional Optimal Transport flow path."
+      ],
+      "figure": {
+        "path": "assets/decks/flow-planner/fig_2.jpg",
+        "caption": "Fig. 2 — Out-of-distribution interPlan scenario (nudging around crashed vehicles) illustrating interactive planning demands unseen in standard training logs."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Encode vectorized lanes and agents via MLP-Mixers, fuse overlapping ego trajectory tokens with scale-adaptive heterogeneous attention, and generate 4-step OT flow trajectories with agent-masked CFG.",
+      "inputs": "Vectorized ego-centric scene: 32 neighboring agents (21 past frames, 11-D), 70 lane polylines (20 pts x 12-D), 25 navigation lanes, static objects, and noised 80-step ego trajectory tau_t.",
+      "outputs": "Smooth 8-second ego trajectory produced by averaging overlapping predicted segments after 4 second-order midpoint ODE integration steps.",
+      "modules": [
+        "Vectorized MLP-Mixer Scene Encoder (3 blocks, dim 192): Separate MLP-Mixers encode neighboring agents, lane polylines, navigation routes, and static objects.",
+        "Fine-Grained Trajectory Tokenizer: Splits the 80-point trajectory into overlapping segments (L_seg=20, L_overlap=10) via a shared MLP + sinusoidal positional encoding.",
+        "Interaction-Enhanced Spatiotemporal Decoder (4 blocks, dim 256, 8 heads): Projects lanes, neighbors, and ego via separate adaLN into a shared space, applies Euclidean distance-scaled self-attention (-lambda * D), and decodes via modality-specific adaLN + FFN.",
+        "Agent-Masked CFG Flow Generator: Trains with Bernoulli masking of neighboring-vehicle tokens using Conditional OT x-prediction, then amplifies interactive responses via guided velocity v~_t at inference."
+      ],
+      "core_equation": "F_global = Softmax(Q K^T / sqrt(d) - lambda * D) V;   v~_t(tau_t, t | C) = (1 - w) v_t(tau_t, t) + w v_t(tau_t, t | C)",
+      "figure": {
+        "path": "assets/decks/flow-planner/fig_1.jpg",
+        "caption": "Fig. 1 — Overview of Flow Planner: overlapping trajectory tokenization, heterogeneous scale-adaptive spatiotemporal fusion, and neighbor-masked CFG flow matching."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Separate Modality adaLN/FFN Unlocks Scale-Adaptive Attention: Adding distance-scaled attention alone gives modest gains (+2.11 on interPlan), but pairing it with separate modality adaLN & FFN jumps interPlan from 46.25 to 58.22 (+11.97).",
+        "Neighbor-Masked Classifier-Free Guidance: Masking only neighboring-vehicle context during training lets CFG dynamically reweight agent interactions at test time without distorting lane following, lifting Val14 to 90.43 and interPlan to 61.82.",
+        "Overlap Consistency & Midpoint ODE: Training with L_consist over segment overlaps keeps multi-token trajectories kinematically smooth; 4-step second-order midpoint integration along the Conditional OT path ensures fast, accurate sampling."
+      ],
+      "training_stages": [
+        "Data Preparation & Augmentation: Trained on the nuPlan 1M split in ego-centric coordinates with static normalization and current-frame state perturbation interpolated via quintic polynomials.",
+        "Single-Stage End-to-End Flow Training: Optimizes direct trajectory prediction tau_theta under Bernoulli neighbor-vehicle masking plus overlap consistency loss without anchor/reference-line priors or RL."
+      ],
+      "losses": [
+        "Flow Matching Loss (x-prediction): L_flow = E[|| tau_theta(tau_t, t | (1-b)*C + b*null) - tau_1 ||^2] with OT velocity v_theta = (tau_theta - tau_0) / t.",
+        "Total Objective: L = L_flow + alpha * L_consist, where L_consist enforces L2 agreement between adjacent overlapping segment predictions."
+      ],
+      "figure": {
+        "path": "assets/decks/flow-planner/fig_4.jpg",
+        "caption": "Fig. 4 — Influence of trajectory tokenization segment granularity: very short segments lose smoothness, while single-token full trajectories lose multi-modal interactive precision."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuPlan Closed-Loop Val14, Test14-hard & Test14 (NR & R, LQR sim)", "nuPlan Interactive Scenario Subsets (Turns, Intersections, Pedestrians)", "interPlan Reactive OOD Benchmark (335 scenarios: Nudge Around, High Traffic Density, Jaywalk)", "Component, Tokenization & CFG Scale Ablations"],
+      "key_insights": [
+        "First pure learning-based planner without prior anchors or rule-based refinement to surpass 90 on nuPlan Val14 (90.43 NR / 83.31 R), and leads Test14-hard (76.47 NR / 70.42 R) and Test14 (89.88 NR / 82.93 R).",
+        "Achieves 61.82 overall on reactive OOD interPlan (+8.92 over Diffusion Planner's 52.90), including 72.96 on Nudge Around and 43.57 on Jaywalk (vs. 26.20 Diffusion Planner / 25.48 PLUTO).",
+        "Qualitative closed-loop rollouts confirm human-like interaction: aborts lane change for fast rear-left car and adjusts unprotected left-turn speed for oncoming right-turner where Diffusion Planner collides."
+      ],
+      "table": {
+        "caption": "Closed-Loop nuPlan (Pure Learning-Based & Refined) & interPlan Comparison (Tables 1, 2 & 3)",
+        "headers": ["Planner", "Val14 NR / R ↑", "Test14-hard NR / R ↑", "interPlan Overall ↑", "Nudge / Jaywalk ↑"],
+        "rows": [
+          ["PDM-Closed (Rule-based)", "92.84 / 92.12", "65.08 / 75.19", "—", "—"],
+          ["PlanTF (Learning)", "84.27 / 76.95", "69.70 / 61.61", "47.70", "49.40 / 33.94"],
+          ["PLUTO w/o refine. (Learning)", "88.89 / 78.11", "70.03 / 59.74", "58.47", "71.56 / 25.48"],
+          ["Diffusion Planner (Learning)", "89.87 / 82.80", "75.99 / 69.22", "52.90", "60.48 / 26.20"],
+          ["Flow Planner (Ours, Learning)", "90.43 / 83.31", "76.47 / 70.42", "61.82", "72.96 / 43.57"],
+          ["Diffusion Planner w/ refine.", "94.26 / 92.90", "78.87 / 82.00", "—", "—"],
+          ["Flow Planner w/ refine. (Ours)", "94.31 / 92.38", "78.64 / 80.25", "—", "—"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/flow-planner/fig_3.jpg",
+        "caption": "Fig. 3 — Closed-loop interaction comparison: Flow Planner safely aborts an unsafe lane change (a) and adapts unprotected left-turn speed (b) where Diffusion Planner collides."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Clean architectural blueprint for interactive vectorized planning: overlapping segment tokens + modality-specific adaLN/FFNs + distance-scaled attention yield +17.0 points on interPlan before even adding CFG.",
+        "Selective CFG over neighboring-vehicle context turns imitation learning into an adjustable interaction-sensitivity knob at test time.",
+        "4-step midpoint OT flow solver avoids heavy multi-step diffusion while generalizing far better to OOD interPlan maneuvers."
+      ],
+      "limitations": [
+        "Assumes processed vectorized perception inputs (32 agents, 70 lanes) rather than end-to-end raw sensor perception.",
+        "Pure learning-based reactive closed-loop score (83.31 R on Val14) still trails rule-refined hybrid planners (92.38 R), leaving a gap for safety-critical collision avoidance.",
+        "Excessively large CFG guidance scales cause velocity-norm mismatch and irreversible ODE path drift, requiring careful tuning."
+      ],
+      "engineering_verdict": "Must-study mid-training planner architecture for vectorized and sparse-query E2E stacks: adopt overlapping trajectory tokenization, modality-separated adaLN/FFN fusion, and agent-masked CFG over 4-step OT flow.",
+      "discussion_question": "If masking neighboring-vehicle tokens in CFG boosts interPlan by +3.6 points (and Jaywalk to 43.57), would multi-condition CFG—separately tuning weights for pedestrians, fast rear vehicles, and map boundaries—close the remaining reactive closed-loop gap without rule-based refinement?"
+    }
+  }
+}

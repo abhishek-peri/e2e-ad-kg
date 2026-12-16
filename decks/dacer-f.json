@@ -1,0 +1,103 @@
+{
+  "node_id": "paper/dacer-f",
+  "generated_from": "https://arxiv.org/html/2603.02613",
+  "slides": {
+    "title": {
+      "title": "Real-Time Generative Policy via Langevin-Guided Flow Matching for Autonomous Driving",
+      "subtitle": "DACER-F: Single-step flow-matching actor-critic for pure online RL using Q-induced Langevin energy sampling as dynamic flow targets",
+      "guiding_question": "How can pure online RL train a 1-step flow-matching generative driving policy without a stationary expert target distribution?",
+      "authors": "Tianze Zhu, Yinuo Wang, Wenjun Zou, Tianyi Zhang, Likun Wang, Letian Tao, Feihong Zhang, Yao Lyu, Shengbo Eben Li (Tsinghua University)",
+      "venue": "arXiv",
+      "date": "2026-03-03",
+      "visual_tags": ["Online RL", "1-Step Flow Matching", "Langevin Dynamics", "0.28 ms Latency"]
+    },
+    "motivation": {
+      "why_important": [
+        "Multimodal generative RL policies explore complex traffic interactions far better than unimodal Gaussian actors, improving both safety and arrival efficiency.",
+        "Real-time vehicle control requires sub-millisecond policy inference that multi-step diffusion sampling cannot easily satisfy."
+      ],
+      "prior_limitations": [
+        "Online diffusion RL policies (e.g., 20-step DACER) suffer high inference latency (1.75 ms) and slow training iterations (70.1 ms), plus early-stage collision spikes.",
+        "Flow matching enables fast 1-step ODE generation, but conditional flow matching requires a known target distribution p_target(a | s) that does not exist in pure online RL.",
+        "Naive Q-gradient ascent (a <- a + grad_a Q) collapses onto narrow local modes, losing the stochastic exploration needed for complex driving."
+      ],
+      "key_difference": [
+        "Models the optimal online policy as an implicit Q-energy distribution p(a | s) proportional to exp(Q(s, a) / alpha) and draws exploratory high-Q targets a* via 20-step Langevin dynamics.",
+        "Trains a 1-step conditional flow policy with a hybrid Q-gradient plus advantage-weighted flow-matching loss, reaching MLP-level 0.28 ms inference latency."
+      ],
+      "figure": {
+        "path": "assets/decks/dacer-f/fig_4.jpg",
+        "caption": "Fig. 4a — Multi-lane autonomous driving simulation scenario (t = 3.0 s) where the red ego agent plans an interactive lane change around slower traffic."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Sample dynamic high-Q target actions from a double-Q energy landscape via Langevin dynamics, then distill them into a 1-step flow-matching actor using an advantage-weighted hybrid RL loss.",
+      "inputs": "Concatenated vector state S: ego kinematics [v_x, v_y, r, a_x, delta], reference trajectory waypoints [x, y, cos(phi), sin(phi)] x W, and up to M=8 surrounding vehicle states with validity masks.",
+      "outputs": "Continuous vehicle control increments a = [Delta a_x, Delta delta] generated in a single ODE step (0.28 ms) from standard normal prior noise a_0 ~ N(0, I).",
+      "modules": [
+        "Double-Q Critic with Soft Targets: Twin Q-networks Q_phi1, Q_phi2 and soft target networks trained via clipped Bellman MSE to prevent value overestimation.",
+        "Langevin Dynamic Target Generator: Runs N_l=20 Langevin steps with Q-gradients and Gaussian noise scaled by temperature alpha to refine replay-buffer actions into high-Q exploratory targets a*.",
+        "Conditional Flow-Matching Actor: Velocity network v_theta(a_t, t, s) trained along linear interpolation paths a_t = (1-t)*a_0 + t*a* to map N(0, I) to optimal actions in 1 Euler step.",
+        "Advantage-Weighted Hybrid Objective: Combines direct Q-maximization (-Q(s, pi_theta(s))) with ReLU-gated flow imitation weighted by lambda_f proportional to ReLU(Q(s, a*) - Q(s, a_B))."
+      ],
+      "core_equation": "a_t = a_{t-1} + eta_a * grad_a Q(s, a_{t-1}) + sqrt(2 * eta_a * alpha) * xi;  J_F(theta) = E[-Q(s, pi_theta(s)) + lambda_f * ||v_theta(s, a_t, t) - (a* - a_0)||^2]"
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Dynamic Energy Targets Preserve Multimodality: Langevin noise sqrt(2*eta_a*alpha)*xi avoids deterministic gradient-ascent collapse while shifting replay actions uphill in Q(s, a).",
+        "Advantage-Gated Flow Imitation: Setting lambda_f proportional to ReLU(Q(s, a*) - Q(s, a_B)) ensures the flow actor only imitates Langevin targets that genuinely improve over replay-buffer actions.",
+        "Single-Step Deployment: Replacing 20-step stochastic diffusion denoising with 1-step deterministic ODE integration cuts inference latency by 84.0% (1.75 ms -> 0.28 ms) and training step time by 3.37x (70.1 ms -> 20.8 ms)."
+      ],
+      "training_stages": [
+        "Online Environment Rollouts (GOPS): Collects closed-loop transitions across randomized sparse/normal/dense multi-lane highway and urban intersection scenarios into a fixed-size replay buffer.",
+        "Critic Update: Minimizes twin-Q Bellman MSE over uniform replay batches using the relativistic adaptive gradient descent (RAD) optimizer.",
+        "Langevin Target & Flow Actor Update: Refines sampled actions for N_l=20 Langevin steps, computes advantage gate lambda_f, and updates v_theta with hybrid loss J_F(theta)."
+      ],
+      "losses": [
+        "Critic loss: J_Q(phi_i) = E[(r + gamma * min_{j=1,2} Q_target_j(s', a') - Q_phi_i(s, a))^2].",
+        "Actor loss: J_F(theta) = E[-Q(s, pi_theta(s)) + lambda_f * ||v_theta(s, a_t, t) - (a* - a_0)||_2^2], with lambda_f proportional to ReLU(Q(s, a*) - Q(s, a_B))."
+      ],
+      "figure": {
+        "path": "assets/decks/dacer-f/fig_3.jpg",
+        "caption": "Fig. 3 — Collision rate comparison during training (5 seeds): DACER-F drops rapidly after 25K iterations and avoids DACER's early collision spike."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["Procedural Multi-Lane Highway & Urban Intersection Sim (GOPS, 5 seeds)", "Compute Latency & Training Speed (RTX 3090 Ti / i9-12900K)", "DeepMind Control Suite (6 High-Dim Locomotion Tasks, 5 seeds)"],
+      "key_insights": [
+        "Achieves final Total Average Reward (TAR) of 1238 in driving simulations—28.0% higher than 20-step diffusion DACER (967) and 34.0% higher than unimodal DSAC (924)—while stabilizing arrival rate in 1e5 iterations.",
+        "Cuts policy inference time by 84.0% relative to DACER (0.28 ms vs. 1.75 ms, 6.25x faster) and accelerates training iterations by 3.37x (20.8 ms vs. 70.1 ms), matching MLP-level DSAC inference (0.22 ms).",
+        "Dominates all 7 online RL baselines across all 6 high-dimensional DMC locomotion tasks, reaching 775.8 on Humanoid-stand (vs. DIPO 8.7, DACER 8.1) and 232.6 on Dog-run (+39.0% over DIPO)."
+      ],
+      "table": {
+        "caption": "Driving Performance, Runtime Efficiency & High-Dim DMC Scalability (Section V & Table III)",
+        "headers": ["Method", "Driving TAR ↑", "Infer Time ↓", "Iter Time ↓", "DMC Humanoid-stand ↑", "DMC Dog-run ↑"],
+        "rows": [
+          ["DSAC (Gaussian)", "924", "0.22 ms", "11.7 ms", "4.4 +/- 0.4", "6.7 +/- 1.4"],
+          ["DACER (20-step Diff.)", "967", "1.75 ms", "70.1 ms", "8.1 +/- 0.4", "6.5 +/- 0.5"],
+          ["DIPO (Diff. Online RL)", "—", "—", "—", "8.7 +/- 0.0", "167.3 +/- 18.1"],
+          ["QSM (Score Matching)", "—", "—", "—", "8.1 +/- 0.1", "157.0 +/- 19.5"],
+          ["DACER-F (1-step Flow, Ours)", "1238", "0.28 ms", "20.8 ms", "775.8 +/- 12.7", "232.6 +/- 27.3"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/dacer-f/fig_1.jpg",
+        "caption": "Fig. 1 — Total average reward comparison during training across 5 random seeds: DACER-F converges faster and achieves +28.0% higher return than DACER and +34.0% over DSAC."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Provides a clean, general solution to the missing-target problem of flow matching in pure online RL via Langevin sampling of the Q-induced Boltzmann distribution.",
+        "Delivers genuine real-time generative control at 0.28 ms per step (3,500+ Hz theoretical rate) while preserving strong multimodal exploration and early training safety.",
+        "Generalizes far beyond driving to 223-state / 38-action continuous locomotion tasks where vanilla diffusion RL collapses."
+      ],
+      "limitations": [
+        "Driving evaluations rely on low-dimensional privileged vector states (ego kinematics + reference waypoints + up to 8 nearby cars) in procedural simulations rather than raw camera/LiDAR benchmarks like NAVSIM or Bench2Drive.",
+        "Requires a detailed multi-term hand-tuned driving reward/cost function (17 parameters) and 20 inner Langevin gradient steps per training batch.",
+        "Not yet combined with pretrained multimodal perception backbones or imitation warm-starts."
+      ],
+      "engineering_verdict": "Strong algorithmic building block for ultra-low-latency online RL post-training of continuous flow planners; next step is scaling the critic and Langevin target generator to vision-conditioned trajectory spaces.",
+      "discussion_question": "How well does 20-step Langevin Q-energy target generation scale from 2D control increments [Delta a_x, Delta delta] to higher-dimensional 4-second E2E trajectory chunks?"
+    }
+  }
+}

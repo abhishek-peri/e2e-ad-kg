@@ -11,7 +11,7 @@ read_status: skimmed
 tags: [world-models, bisimulation, flow-matching, representation-learning]
 summary: "MinSu-WAM replaces pixel reconstruction objectives with action-sensitive bisimulation flow matching to eliminate objective mismatch in world-action models."
 edges:
-  uses_technique: [technique/world-model-pretraining]
+  uses_technique: [technique/flow-matching-e2e-driving, technique/world-model-pretraining]
 ---
 
 ## Core Idea

@@ -1,0 +1,108 @@
+{
+  "node_id": "paper/dynflowdrive",
+  "generated_from": "https://arxiv.org/html/2603.19675",
+  "slides": {
+    "title": {
+      "title": "DynFlowDrive: Flow-Based Dynamic World Modeling for Autonomous Driving",
+      "subtitle": "Rectified-flow latent world dynamics over frozen VAE features with flow-stability multi-mode trajectory selection and zero inference overhead",
+      "guiding_question": "How can latent driving world models capture continuous trajectory-conditioned scene transitions and score candidate modes without slowing down inference?",
+      "authors": "Xiaolu Liu, Yicong Li, Song Wang, Junbo Chen, Angela Yao, Jianke Zhu (Zhejiang University, NUS, Udeer.AI)",
+      "venue": "arXiv",
+      "date": "2026-03-20",
+      "visual_tags": ["Pre/Mid-Training", "Latent World Model", "Rectified Flow", "NAVSIM & nuScenes"]
+    },
+    "motivation": {
+      "why_important": [
+        "Safe planning requires anticipating how traffic evolves continuously along a candidate trajectory—two plans ending at the same stop point (gradual yield vs. abrupt braking) have vastly different safety profiles.",
+        "Evaluating candidate trajectories in latent space avoids expensive pixel/occupancy synthesis while still grounding planning in physical dynamics."
+      ],
+      "prior_limitations": [
+        "Explicit pixel or 3D occupancy world models spend capacity on high-frequency appearance textures and incur heavy runtime cost without aiding action reasoning.",
+        "Existing latent world models (LAW, SSR, WoTE) use static one-step regression from z_t to z_{t+1}, ignoring intermediate transition dynamics.",
+        "Conventional multi-mode selectors rely only on geometric L2 error or latent endpoint reconstruction, missing whether a trajectory induces smooth or unstable world evolution."
+      ],
+      "key_difference": [
+        "Replaces one-step latent regression with a trajectory-conditioned rectified-flow velocity field over frozen pretrained VAE world features (integrated over K=5 Euler steps).",
+        "Introduces a flow directional stability metric (mean angular velocity deviation across integration steps) to supervise the trajectory scorer—then discards the world model at inference for 0 extra latency."
+      ],
+      "figure": {
+        "path": "assets/decks/dynflowdrive/fig_2.jpg",
+        "caption": "Fig. 2 — Static one-step latent regression vs. DynFlowDrive's rectified-flow dynamic latent world model predicting continuous velocity transitions v_theta."
+      }
+    },
+    "method_overview": {
+      "one_liner": "Pair a standard query-based multi-mode planner with a training-only rectified-flow latent world model over pretrained VAE features and a velocity-stability mode selector.",
+      "inputs": "Multi-view surround camera images I_t (and 64m x 64m LiDAR on NAVSIM) plus high-level driving command cmd.",
+      "outputs": "N multi-mode BEV trajectories T_hat_t and mode confidence scores c_t; at inference, only the highest-scored trajectory is executed without invoking the world model.",
+      "modules": [
+        "Trajectory Planning Module: Multi-view scene encoder (Swin-Tiny/ResNet-50 on nuScenes, ResNet-34 on NAVSIM) + cross-attention multi-modal waypoint decoder with refinement and scoring MLPs.",
+        "Pretrained World Feature Extractor: Encodes multi-view images with a pretrained foundation VAE encoder + MLP and aggregates via scene-query cross-attention into stable world latents z~_t^w.",
+        "Flow-Based Dynamic Latent World Model: Transformer velocity field F_theta(x_s, s, h_t^n) integrating a perturbed anchor a to next-step latent z~_{t+1}^w conditioned on candidate trajectory embeddings.",
+        "Stability-Aware Multi-Mode Selector: Combines trajectory L2 error, latent reconstruction error, and angular velocity smoothness S_theta^n to pick optimal mode n* supervising the scoring head."
+      ],
+      "core_equation": "L_flow = E[||F_theta(x_s, s, h_t^i) - (1 - s)(z~_{t+1}^w - a)||_2^2];   S_theta^n = (1/(K-1)) * sum_{k=2}^K arccos(u^_k^n . u^_{k-1}^n)",
+      "figure": {
+        "path": "assets/decks/dynflowdrive/fig_3.jpg",
+        "caption": "Fig. 3 — Overview of DynFlowDrive: multi-mode proposals condition a rectified-flow dynamic latent world model whose flow stability guides trajectory scoring supervision."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Decoupled Foundation World Latents: Using a pretrained VAE encoder instead of mutable driving-backbone features prevents representation drift, dropping LAW Avg L2 from 0.59 m to 0.57 m and CR from 0.26% to 0.22%.",
+        "Flow Directional Stability Criterion: Measuring mean cosine angle arccos(u^_k . u^_{k-1}) along K=5 Euler steps penalizes modes with erratic latent velocity reversals, cutting CR from 0.30% -> 0.24% (L2 only) -> 0.22% (+Recons + Flow Stability).",
+        "Zero-Overhead Inference Deployment: Because optimal mode selection n* distills dynamics stability into the lightweight MLP_s scoring head during training, the flow world model is completely removed at test time (13.6 FPS on RTX 4090)."
+      ],
+      "training_stages": [
+        "nuScenes Open-Loop Training: Plugged into LAW (no BEV, Swin-Tiny) and SSR (BEV, ResNet-50, 640x360), trained 12 epochs on 8x RTX 4090 (AdamW lr=1e-4, batch 1/GPU).",
+        "NAVSIM Closed-Loop Training: Built on WoTE setup (ResNet-34, 256x1024 stitched front views + 64m x 64m LiDAR, N=256 trajectory anchors), trained 30 epochs (Adam lr=1e-4, batch 16/GPU)."
+      ],
+      "losses": [
+        "Unified Training Objective: L = L_traj + lambda_score * L_score + lambda_rec * L_rec + lambda_flow * L_flow (weights 0.5, 0.2, 0.1 on nuScenes).",
+        "Mode Selection Target: n* = argmin_n (lambda_rec * L_rec^n + lambda_traj * L_traj^n + lambda_theta * S_theta^n) supervises L_score with zero auxiliary perception labels."
+      ],
+      "figure": {
+        "path": "assets/decks/dynflowdrive/fig_4.jpg",
+        "caption": "Fig. 4 — Dynamic latent world model architecture: noisy anchor state a and candidate trajectory embeddings condition velocity network F_theta across discrete Euler steps."
+      }
+    },
+    "experiments": {
+      "benchmarks": ["nuScenes Open-Loop (LAW & SSR backbones, L2 & CR, VAD protocol)", "NAVSIM Closed-Loop Test (PDMS, 256 anchors, C+L)", "Component, Step-Count (K=1..10) & Selector Ablations"],
+      "key_insights": [
+        "Consistently boosts both BEV-free and BEV latent world models on nuScenes without auxiliary perception tasks: LAW drops 0.61 -> 0.57 m L2 & 0.30% -> 0.22% CR; SSR drops 0.39 -> 0.31 m L2 (~20%) & 0.15% -> 0.11% CR.",
+        "Reaches 88.7 PDMS on NAVSIM Test (NC 98.7, DAC 96.8, EP 82.5, TTC 95.5, Comfort 100.0), outperforming WoTE (88.3), DiffusionDrive (88.1), Hydra-MDP (86.5), and LAW (84.6).",
+        "K=5 Euler steps hits the sweet spot (0.57 m L2, 0.22% CR); increasing to K=10 degrades slightly (0.59 m / 0.24%) due to numerical accumulation and over-smoothing."
+      ],
+      "table": {
+        "caption": "nuScenes Open-Loop & NAVSIM Closed-Loop Performance (Tables 1, 2 & 3)",
+        "headers": ["Method", "Benchmark", "Avg L2 (m) ↓ / PDMS ↑", "Avg CR (%) ↓ / NC ↑", "Inference FPS ↑"],
+        "rows": [
+          ["LAW (Static WM, no BEV)", "nuScenes", "0.61 m", "0.30%", "13.8"],
+          ["DynFlowDrive (LAW)", "nuScenes", "0.57 m (-6.6%)", "0.22% (-26.7%)", "13.6"],
+          ["SSR* (Static WM, BEV)", "nuScenes", "0.39 m", "0.15%", "—"],
+          ["DynFlowDrive (SSR)", "nuScenes", "0.31 m (-20.5%)", "0.11% (-26.7%)", "—"],
+          ["DiffusionDrive (C+L, 20)", "NAVSIM", "88.1 PDMS", "98.2 NC / 94.7 TTC", "—"],
+          ["WoTE (C+L, 256, Static WM)", "NAVSIM", "88.3 PDMS", "98.5 NC / 94.9 TTC", "—"],
+          ["DynFlowDrive (C+L, 256)", "NAVSIM", "88.7 PDMS", "98.7 NC / 95.5 TTC", "No WM overhead"]
+        ]
+      },
+      "figure": {
+        "path": "assets/decks/dynflowdrive/fig_1.jpg",
+        "caption": "Fig. 1 — nuScenes and NAVSIM benchmark comparisons alongside front-view and BEV trajectory planning visualizations."
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Directly upgrades static latent world models (LAW, SSR, WoTE) into continuous flow-based dynamical simulators with zero auxiliary map/detection supervision.",
+        "Angular flow-velocity stability is a mathematically clean, physically grounded inductive bias for ranking candidate modes beyond geometric L2 distance.",
+        "Completely drops the world model at inference time, preserving real-time throughput (13.6 FPS on RTX 4090)."
+      ],
+      "limitations": [
+        "Dropping the world model at test time precludes online counterfactual verification in truly out-of-distribution edge cases.",
+        "NAVSIM gain over WoTE is modest (+0.4 PDMS, 88.3 -> 88.7) and trails reward-guided or RL-tuned flow planners (>91 PDMS).",
+        "Relies on single-step next-frame supervision (t -> t+1) rather than multi-second horizon rollouts or VLM semantic reasoning."
+      ],
+      "engineering_verdict": "A clean, zero-latency training regularizer for any anchor/query-based E2E planner that already uses latent world-model supervision—easy to drop in over frozen VAE latents.",
+      "discussion_question": "Does angular smoothness of a latent flow velocity field still correlate with physical safety during sudden emergency evasive maneuvers (hard braking or swerving), where rapid scene change is actually desirable?"
+    }
+  }
+}
