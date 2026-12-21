@@ -1,0 +1,158 @@
+{
+  "node_id": "paper/driversi-world-action-models",
+  "generated_from": "https://arxiv.org/html/2612.22613",
+  "slides": {
+    "title": {
+      "title": "DriveRSI: Recursive Self-Improvement of World Action Models for End-to-end Autonomous Driving",
+      "subtitle": "Unifying Policy, Simulator, and Evaluator in a Mixture-of-Transformers for Recursive Post-Training",
+      "authors": "Zhenjie Yang, Xinqi Wang, Haochen Tian, Caojun Wang, Shaofeng Zhang, Xiaosong Jia",
+      "venue": "arXiv 2026",
+      "guiding_question": "Can world action models self-improve driving policies by evaluating internal rollouts without external simulators or runtime video generation?"
+    },
+    "motivation": {
+      "why_important": [
+        "World action models capture rich visual and dynamic priors but treat imagination purely as passive action conditioning.",
+        "Scaling autonomous driving policy performance requires automated self-improvement loops that bypass expensive real-world or external simulator evaluations."
+      ],
+      "prior_limitations": [
+        "Conventional WAMs discard imagined future scenes at deployment or strictly use them as one-way inputs for planning.",
+        "Driving RL post-training relies on fixed hand-designed reward rules or external simulators that fail to co-adapt with policies."
+      ],
+      "key_difference": [
+        "DriveRSI integrates policy, action-conditioned future simulator, and candidate evaluator inside a single unified Mixture-of-Transformers model.",
+        "Employs an iterative failure-mining loop where self-evaluated imagined rollouts guide Group Relative Policy Optimization without external supervision."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi-world-action-models/fig_1.png",
+        "caption": "Figure 1 : Comparison of Imagination Usage in Driving World Action Models. (a) Existing WAMs use the imagined future as a training target or as a condition for the action. (b) RL post-training relies on hand-designed rew"
+      }
+    },
+    "method_overview": {
+      "one_liner": "A single Mixture-of-Transformers model integrates policy, simulator, and evaluator roles under causal joint attention for iterative self-improvement.",
+      "inputs": "Current sensor observation latents Ot and ego-vehicle state Et",
+      "outputs": "Planned ego trajectory A_tau, imagined future latents O_tau, and candidate value estimates V_tau",
+      "modules": [
+        "Policy Network — Proposes candidate trajectory distributions via flow-matching sampling conditioned on current scene latents.",
+        "World Simulator — Imagines future multi-frame camera latents conditioned causally on proposed trajectory actions.",
+        "Trajectory Evaluator — Attends jointly to candidate actions and imagined futures to predict multi-metric safety scores.",
+        "Causal Joint Mask — Enforces action independence from future latents, enabling zero-overhead single-trajectory execution at test time."
+      ],
+      "core_equation": "\\tilde{A}_i = \\begin{cases} 0, & \\hat{A}_i > 0, \\; \\mathrm{std}_j \\hat{r}_j > \\delta, \\; \\hat{r}_i \\le \\mathrm{mean}_j \\hat{r}_j \\\\ \\hat{A}_i, & \\text{otherwise} \\end{cases}",
+      "figure": {
+        "path": "assets/decks/driversi-world-action-models/fig_2.png",
+        "caption": "Figure 2 : Overview of DriveRSI . (a) The policy, the simulator and the evaluator share a causally masked joint attention. (b) Step I (Failure Mining) probes the training scenes and selects the failure sets of the three "
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Failure Mining identifies competence frontiers by probing scenes where candidate groups exhibit mixed pass/fail outcomes across metrics.",
+        "Consensus Advantage gates positive base rewards by requiring agreement from the internal evaluator, preventing policy reward exploitation.",
+        "Noise scale of late SDE denoising steps is raised across iterative rounds to sustain exploratory failure mining.",
+        "Bounded evaluator lag is guaranteed by tying the policy anchor loss weight inversely to the exploration scale."
+      ],
+      "training_stages": [
+        "Pre-training: Flow-matching pre-training of policy and action-conditioned video prediction using shared VAE token representations.",
+        "Failure Mining (Step I): Discovers hard failure sets for policy, evaluator, and simulator by sampling trajectory candidates.",
+        "Joint Post-Training (Step II): Optimizes policy LoRA via Flow-GRPO consensus while jointly training evaluator on candidate futures."
+      ],
+      "losses": [
+        "Policy Loss: Clipped Flow-GRPO objective supervised by the consensus advantage with an anchored reference policy penalty.",
+        "Evaluator Loss: Multi-label binary cross-entropy predicting non-collision, drivable area compliance, and time-to-collision targets on rollouts."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi-world-action-models/fig_3.png",
+        "caption": "Figure 4 : Joint Post-Training (Step II) on one training scene."
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "NAVSIM navtest (PDMS v1 / EPDMS v2)",
+        "NAVSIM navhard",
+        "HUGSIM Closed-Loop Benchmark"
+      ],
+      "table": {
+        "caption": "Closed-loop driving performance comparison across difficulty splits on the HUGSIM benchmark",
+        "headers": [
+          "Method",
+          "All",
+          "Easy",
+          "Medium",
+          "Hard",
+          "Route Completion"
+        ],
+        "rows": [
+          [
+            "UniAD",
+            "32.7",
+            "64.9",
+            "45.8",
+            "20.6",
+            "45.9"
+          ],
+          [
+            "LTFv7",
+            "34.8",
+            "65.6",
+            "31.4",
+            "26.3",
+            "46.2"
+          ],
+          [
+            "DrivoR",
+            "35.7",
+            "73.3",
+            "34.6",
+            "18.8",
+            "49.8"
+          ],
+          [
+            "Gigapixel",
+            "38.5",
+            "67.4",
+            "51.9",
+            "19.1",
+            "50.1"
+          ],
+          [
+            "DriveRSI",
+            "38.8",
+            "82.0",
+            "54.6",
+            "19.1",
+            "50.2"
+          ],
+          [
+            "DriveRSI-Scale",
+            "45.1",
+            "87.3",
+            "66.4",
+            "24.8",
+            "55.1"
+          ]
+        ]
+      },
+      "key_insights": [
+        "DriveRSI-Scale achieves a state-of-the-art 45.1 closed-loop score on HUGSIM, outperforming UniAD by 12.4 points.",
+        "Establishes top performance on NAVSIM navtest with 92.1 PDMS and navhard with 40.1 two-stage EPDMS.",
+        "Recursive joint rounds continuously boost performance from 90.3 pre-trained PDMS up to 92.1 without test-time video synthesis."
+      ],
+      "figure": {
+        "path": "assets/decks/driversi-world-action-models/fig_4.png",
+        "caption": "Figure 6 : Discrimination of near-identical candidates by the evaluator in two navtrain scenes . Each zoom shows the ego footprints at t + 2.5 t{+}2.5 s of the selected candidate (blue) and an unsafe one (red) under the "
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Closes the self-improvement loop within a single unified architecture without relying on external simulation environments.",
+        "Preserves fast real-time inference by causally decoupling policy generation from future video latent synthesis.",
+        "Consensus advantage mechanism effectively mitigates reinforcement learning reward hacking during autonomous self-training."
+      ],
+      "limitations": [
+        "Evaluator lag requires disciplined anchor weighting to prevent distribution shift instabilities between policy updates.",
+        "Keeping the world simulator frozen during joint post-training leaves future visual dynamics static across training iterations."
+      ],
+      "engineering_verdict": "DriveRSI provides a practical blueprint for closed-loop autonomous post-training, turning generative world models into active self-improving policy supervisors.",
+      "discussion_question": "Can the action-conditioned simulator be safely updated online alongside policy and evaluator without inducing catastrophic visual hallucination drift?"
+    }
+  }
+}
