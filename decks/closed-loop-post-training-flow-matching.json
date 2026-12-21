@@ -1,0 +1,118 @@
+{
+  "node_id": "paper/closed-loop-post-training-flow-matching",
+  "generated_from": "https://arxiv.org/html/2612.29249",
+  "slides": {
+    "title": {
+      "title": "Closed-Loop Post-Training of Flow-Matching Policies",
+      "subtitle": "Scalable closed-loop fine-tuning for high-performance end-to-end AV policies",
+      "authors": "Yuxiao Chen, Maximilian Igl, Peter Karkus, et al. (NVIDIA)",
+      "venue": "arXiv 2026",
+      "guiding_question": "How can we effectively post-train flow-matching driving policies in closed-loop to mitigate compounding errors?"
+    },
+    "motivation": {
+      "why_important": [
+        "Behavior cloning (BC) suffers from distribution shift during closed-loop deployment.",
+        "Flow-matching (FM) policies are state-of-the-art but lack explicit action likelihoods for RL.",
+        "Closed-loop training is essential to recover from rare, out-of-distribution states."
+      ],
+      "prior_limitations": [
+        "Lack of scalable, high-throughput closed-loop infrastructure for VLA-scale policies.",
+        "RL-based post-training is unstable for FM heads due to intractable likelihoods.",
+        "Existing CL-SFT methods like CAT-K are restricted by rigid recording-based targets."
+      ],
+      "key_difference": [
+        "Introduces AlpaGym: a scalable, model-agnostic closed-loop training infrastructure.",
+        "Proposes Corrected Self-Distillation (CSD) to construct targets via reward-based repair."
+      ]
+    },
+    "method_overview": {
+      "one_liner": "A closed-loop post-training framework that uses Corrected Self-Distillation (CSD) to refine FM policies via reward-constrained trajectory repair.",
+      "inputs": "Sensor observations, map data, and recorded actor trajectories.",
+      "outputs": "Refined velocity field parameters for the flow-matching policy.",
+      "modules": [
+        "AlpaGym — Orchestrates simulation, inference, and training at scale.",
+        "E-CSD — Derives targets by steering rollouts back to expert demonstrations.",
+        "R-CSD — Repairs failed plans using reward-based constraints and gradient-based perturbation.",
+        "FM-Policy — The base VLA/diffusion-based action head being fine-tuned."
+      ],
+      "core_equation": "ℓθ(z, y; o) = E[||vθ(xτ, τ|o) - (y - z)||²]",
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_1.png",
+        "caption": "(a) On-policy data collection and target construction."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "R-CSD checks sampled plans against scene geometry and actor futures.",
+        "Failed plans are repaired via gradient-based perturbation to satisfy constraints.",
+        "If repair fails, plans are retargeted to valid peers from the same state.",
+        "Policy is updated using native BC loss on these constructed targets."
+      ],
+      "training_stages": [
+        "Pre-training: Standard BC on large-scale human driving datasets.",
+        "Post-training: Closed-loop rollout in AlpaSim with R-CSD target construction."
+      ],
+      "losses": [
+        "Native behavior-cloning loss (MSE on velocity field).",
+        "No explicit RL policy gradient required for CSD variants."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_2.png",
+        "caption": "(b) Reward targets keep, repair or retarget the sampled plans."
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "AlpaSim",
+        "875 public evaluation scenes"
+      ],
+      "table": {
+        "caption": "Performance comparison on AlpaSim",
+        "headers": [
+          "Method",
+          "Score ↑",
+          "km/Inf. ↑"
+        ],
+        "rows": [
+          [
+            "A2E (base)",
+            "0.893",
+            "6.64"
+          ],
+          [
+            "Flow-GRPO",
+            "0.924",
+            "12.47"
+          ],
+          [
+            "R-CSD (ours)",
+            "0.939",
+            "16.96"
+          ]
+        ]
+      },
+      "key_insights": [
+        "R-CSD improves distance per incident by 2.6x over the strong A2E base policy.",
+        "Stop-and-go success rate increases by 6x compared to base models.",
+        "R-CSD achieves superior performance with <3% of the original BC compute budget."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_3.png",
+        "caption": "Figure 3 : Closed-loop post-training fixes a failure of open-loop imitation. In a stop-sign scene, the A2E base policy predicts a full stop in only 2 of 6 plans and rolls through the stop. After R-CSD , all plans and the"
+      }
+    },
+    "takeaways": {
+      "strengths": [
+        "Avoids complex RL likelihood estimation for flow-matching policies.",
+        "Highly compute-efficient compared to standard RL-based post-training.",
+        "Robustly handles rare events like stop signs via reward-based repair."
+      ],
+      "limitations": [
+        "Performance depends on the quality of the simulator and reward functions.",
+        "Requires privileged information for constraint checking during training."
+      ],
+      "engineering_verdict": "R-CSD is a highly viable, scalable recipe for production-grade E2E driving policies.",
+      "discussion_question": "Can we generalize R-CSD to scenarios where privileged scene information is unavailable?"
+    }
+  }
+}
