@@ -1,0 +1,145 @@
+{
+  "node_id": "paper/closed-loop-post-training-flow-matching",
+  "generated_from": "https://arxiv.org/html/2612.29249",
+  "slides": {
+    "title": {
+      "title": "Closed-Loop Post-Training of Flow-Matching Policies for Autonomous Driving",
+      "subtitle": "Aligning continuous flow-matching driving policies via interactive simulation and corrected self-distillation",
+      "authors": "Yuxiao Chen, Maximilian Igl, Peter Karkus, Alexander Naumann, Jef Packer, Bertrand Douillard, Michael Watson, Lan Feng, Boris Ivanovic, Marco Pavone",
+      "venue": "arXiv 2026",
+      "guiding_question": "How can continuous flow-matching driving policies be effectively post-trained in closed-loop simulation without intractable action likelihoods?"
+    },
+    "motivation": {
+      "why_important": [
+        "End-to-end driving models trained by behavior cloning drift and compound errors when encountering out-of-distribution states.",
+        "Diffusion and flow-matching action heads provide expressive trajectory distributions but lack closed-loop alignment recipes."
+      ],
+      "prior_limitations": [
+        "Policy-gradient reinforcement learning requires action likelihoods that deterministic flow-matching ODE samplers do not naturally provide.",
+        "Closed-loop supervised fine-tuning often requires active human interventions or strictly confines policies to historical human trajectories."
+      ],
+      "key_difference": [
+        "Builds AlpaGym for scalable, distributed simulation and neural rendering during post-training rollouts.",
+        "Introduces Corrected Self-Distillation (CSD) to optimize flow-matching policies using repaired plans and native supervised losses."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_1.png",
+        "caption": "Figure 3 : Closed-loop post-training fixes a failure of open-loop imitation. In a stop-sign scene, the A2E base policy predicts a full stop in only 2 of 6 plans and rolls through the stop. After R-CSD , all plans and the"
+      }
+    },
+    "method_overview": {
+      "one_liner": "A closed-loop post-training framework that aligns flow-matching policies by repairing sampled rollouts with privileged scene geometry and self-distillation.",
+      "inputs": "Rendered multi-camera observations, vehicle state history, and simulator scene context.",
+      "outputs": "Smooth continuous trajectory waypoints generated through an aligned flow-matching velocity field.",
+      "modules": [
+        "AlpaGym Orchestrator — Coordinates distributed AlpaSim rendering, physics stepping, and Cosmos RL policy execution.",
+        "Constraint Checker — Validates sampled trajectory rollouts against collisions, road boundaries, and stop-line rules.",
+        "Trajectory Repairer & Retargeter — Applies gradient perturbations to repair invalid plans or swaps them with valid peer plans.",
+        "Flow-Matching Distillation Head — Re-fits the velocity model to corrected targets using standard supervised regression."
+      ],
+      "core_equation": "\\ell_\\theta(z, y; o) = \\mathbb{E}_{\\tau \\sim q} \\left\\| v_\\theta(x_\\tau, \\tau \\mid o) - (y - z) \\right\\|_2^2",
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_2.png",
+        "caption": "(a) On-policy data collection and target construction."
+      }
+    },
+    "method_details": {
+      "key_mechanism": [
+        "Rollout Verification: Evaluates sampled trajectory plans in closed-loop simulation using privileged scene maps and actor futures.",
+        "Gradient Correction: Searches for minimal, kinematically smooth perturbations to bring failing trajectories into compliance with scene constraints.",
+        "Peer Retargeting: Replaces uncorrectable plans with valid alternative plans sampled from the same rollout state.",
+        "Likelihood-Free SFT: Fits the generative flow head directly to repaired targets with behavior cloning losses, avoiding unstable RL critics."
+      ],
+      "training_stages": [
+        "Pre-Training: Standard open-loop behavior cloning on large offline human driving logs until validation metrics plateau.",
+        "Closed-Loop Post-Training: Interactive simulation in AlpaSim generating rollouts aligned via E-CSD (expert blend) or R-CSD (reward repair)."
+      ],
+      "losses": [
+        "Corrected Flow Loss: Native supervised velocity loss evaluated on repaired target trajectories y without action probability computation.",
+        "Flow-GRPO Alternative: SDE surrogate policy-gradient loss with advantage normalization across grouped rollout plans."
+      ],
+      "figure": {
+        "path": "assets/decks/closed-loop-post-training-flow-matching/fig_3.png",
+        "caption": "(b) Reward targets keep, repair or retarget the sampled plans."
+      }
+    },
+    "experiments": {
+      "benchmarks": [
+        "AlpaSim Benchmark (875 public driving scenes)",
+        "Alpamayo 2 Edge (A2E) VLA Policy",
+        "TransFuser PAI Flow Policy"
+      ],
+      "table": {
+        "caption": "Closed-loop driving performance and safety metrics on Alpamayo 2 Edge (A2E)",
+        "headers": [
+          "Method",
+          "Target Type",
+          "Score ↑",
+          "km/Inf. ↑",
+          "Coll. % ↓",
+          "Progress % ↑"
+        ],
+        "rows": [
+          [
+            "A2E (base)",
+            "None",
+            "0.893 ± 0.002",
+            "6.64 ± 0.42",
+            "1.0 ± 0.1",
+            "88.4 ± 0.2"
+          ],
+          [
+            "Flow-GRPO",
+            "Reward",
+            "0.924 ± 0.001",
+            "12.47 ± 2.29",
+            "0.8 ± 0.2",
+            "89.0 ± 0.0"
+          ],
+          [
+            "RoaD",
+            "GT",
+            "0.901 ± 0.008",
+            "11.15 ± 1.91",
+            "0.5 ± 0.1",
+            "87.9 ± 0.2"
+          ],
+          [
+            "E-CSD (ours)",
+            "GT",
+            "0.914 ± 0.010",
+            "17.53 ± 5.46",
+            "0.3 ± 0.1",
+            "88.3 ± 1.7"
+          ],
+          [
+            "R-CSD (ours)",
+            "Reward",
+            "0.939 ± 0.003",
+            "16.96 ± 3.60",
+            "0.7 ± 0.1",
+            "89.3 ± 0.7"
+          ]
+        ]
+      },
+      "key_insights": [
+        "R-CSD increases distance per infraction by 2.6× (from 6.64 km to 16.96 km) using less than 3% of pretraining compute.",
+        "Stop-sign handling success jumps 6× from 14.3% in the base policy to 83.9% under R-CSD post-training.",
+        "Ablations show trajectory correction is vital: omitting it drops km/infraction from 15.97 km down to 7.99 km."
+      ]
+    },
+    "takeaways": {
+      "strengths": [
+        "Bypasses intractable likelihood estimation in diffusion and flow-matching architectures using targeted closed-loop supervised distillation.",
+        "Achieves large safety and nominal driving gains over strong VLA baselines with minimal computational post-training overhead.",
+        "Provides a flexible recipe supporting both expert trajectory blending (E-CSD) and rule-based reward correction (R-CSD)."
+      ],
+      "limitations": [
+        "Requires privileged scene data, including ground-truth road layouts and actor bounding boxes, to construct trajectory corrections.",
+        "Depends on high-fidelity photorealistic rendering (such as 3D Gaussian Splatting) to prevent sim-to-real observation drift."
+      ],
+      "engineering_verdict": "Corrected Self-Distillation provides a practical, robust post-training alternative to policy-gradient RL for production end-to-end flow-matching policies.",
+      "discussion_question": "Can gradient-based plan correction scale to dense, interactive multi-agent scenarios where dynamic actor futures cannot be treated as static?"
+    }
+  }
+}

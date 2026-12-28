@@ -1,12 +1,12 @@
 # E2E Autonomous Driving Knowledge Graph — INDEX
 
-> Auto-generated orientation map (`134` nodes, `712` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
+> Auto-generated orientation map (`135` nodes, `719` typed edges). Read this first, then query with `python3 e2e-ad-kg/scripts/kg.py`.
 
 ## Overview Counts
 
 | Node Type | Count |
 | :--- | ---: |
-| `paper` | 83 |
+| `paper` | 84 |
 | `blog` | 9 |
 | `technique` | 14 |
 | `practice` | 4 |
@@ -96,10 +96,11 @@
 | [`paper/vad`](../nodes/papers/vad.md) | 2023-03-21 | [VAD: Vectorized Scene Representation for Efficient Autonomous Driving](https://arxiv.org/abs/2303.12077) ([pdf](https://arxiv.org/pdf/2303.12077) · [code](https://github.com/hustvl/VAD)) | modular-e2e | vectorized-scene-planning, 4d-occupancy-bev-pretraining |
 | [`paper/uniad`](../nodes/papers/uniad.md) | 2022-12-20 | [Planning-oriented Autonomous Driving (UniAD)](https://arxiv.org/abs/2212.10156) ([pdf](https://arxiv.org/pdf/2212.10156) · [code](https://github.com/OpenDriveLab/UniAD)) | modular-e2e | 4d-occupancy-bev-pretraining |
 
-### `post-training` (50)
+### `post-training` (51)
 
 | ID | Date | Title & Sources | Paradigm | Key Techniques |
 | :--- | :--- | :--- | :--- | :--- |
+| [`paper/closed-loop-post-training-flow-matching`](../nodes/papers/closed-loop-post-training-flow-matching.md) | 2026-12-17 | [Closed-Loop Post-Training of Flow-Matching Policies for Autonomous Driving](https://arxiv.org/abs/2612.29249) ([pdf](https://arxiv.org/pdf/2612.29249)) | diffusion-policy, rl-e2e | flow-matching-e2e-driving, closed-loop-rl-post-training |
 | [`paper/td-srft-takeovers`](../nodes/papers/td-srft-takeovers.md) | 2026-12-11 | [Learning from Expert Takeovers: Adaptive Single-Stage Post-Training for Closed-Loop Autonomous Driving](https://arxiv.org/abs/2612.17955) ([pdf](https://arxiv.org/pdf/2612.17955)) | vla, rl-e2e, imitation-learning | agentic-self-improvement-harness, closed-loop-rl-post-training, vla-cot-adaptation |
 | [`paper/coarse-to-refine-vla`](../nodes/papers/coarse-to-refine-vla.md) | 2026-12-03 | [Coarse-to-Refine: Trajectory Self-Refinement in Single Autoregressive Pass for Driving VLA](https://arxiv.org/abs/2612.04922) ([pdf](https://arxiv.org/pdf/2612.04922)) | vla | vla-cot-adaptation, adaptive-vla-efficiency |
 | [`paper/trailblazer-speculative-trajectory-decoding`](../nodes/papers/trailblazer-speculative-trajectory-decoding.md) | 2026-12-01 | [Trailblazer: Speculative Trajectory Decoding for Faster Autoregressive Driving VLAs](https://arxiv.org/abs/2612.01806) ([pdf](https://arxiv.org/pdf/2612.01806)) | vla | vla-cot-adaptation |
@@ -247,15 +248,15 @@
 
 | Node ID | Type | Degree | Title |
 | :--- | :--- | ---: | :--- |
-| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 50 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
+| `failure_mode/open-loop-closed-loop-gap` | `failure_mode` | 51 | Open-Loop L2 vs. Closed-Loop Driving Divergence |
 | `failure_mode/long-tail-data-scarcity` | `failure_mode` | 42 | Long-Tail Rare Event Scarcity |
-| `failure_mode/causal-confusion` | `failure_mode` | 38 | Causal Confusion & Covariate Shift in Imitation Learning |
+| `failure_mode/causal-confusion` | `failure_mode` | 39 | Causal Confusion & Covariate Shift in Imitation Learning |
 | `failure_mode/inference-latency-bottleneck` | `failure_mode` | 36 | On-Vehicle Inference Latency Bottleneck |
 | `practice/closed-loop-eval-harness` | `practice` | 36 | Closed-Loop & Reactive Simulation Evaluation Over Open-Loop L2 |
-| `technique/closed-loop-rl-post-training` | `technique` | 33 | Closed-Loop & World-Model-in-the-Loop RL Post-Training |
+| `technique/closed-loop-rl-post-training` | `technique` | 34 | Closed-Loop & World-Model-in-the-Loop RL Post-Training |
 | `technique/world-model-pretraining` | `technique` | 30 | Generative World Model Pre-Training (Video / 4D Token Forecasting) |
 | `technique/vla-cot-adaptation` | `technique` | 29 | VLM/VLA Driving Adaptation with CoT Reasoning & Waypoint Tokenization |
 | `practice/agentic-closed-loop-flywheel` | `practice` | 28 | Driver-Simulator-Critic Self-Improvement Flywheel |
 | `technique/agentic-self-improvement-harness` | `technique` | 28 | Agentic Self-Improvement & Closed-Loop Harness Engineering |
 | `paper/diffusiondrive` | `paper` | 25 | DiffusionDrive: Truncated Diffusion Model for End-to-End Autonomous Driving |
-| `failure_mode/reasoning-planning-disconnect` | `failure_mode` | 24 | Reasoning-Planning Disconnect & CoT Shortcut Learning in VLAs |
+| `technique/flow-matching-e2e-driving` | `technique` | 25 | Flow Matching & Rectified Flow Across Pre-, Mid-, and Post-Training |
